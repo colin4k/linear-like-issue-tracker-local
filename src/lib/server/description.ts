@@ -171,12 +171,23 @@ function lexicalParagraph(text: string): Y.XmlText {
  * the shared type or leave @lexical/yjs unable to bind, so refuse instead.
  */
 export function writeDescriptionText(doc: Y.Doc, text: string) {
-  const blocks = splitBlocks(text);
+  // Run this before rootType(): resolving the placeholder turns it into a
+  // Y.XmlText and makes the legacy shape undetectable afterwards.
+  const layout = getDescriptionLayout(doc);
+  if (layout !== "lexical") {
+    throw new Error(`Issue body uses the ${layout} layout and cannot be rewritten`);
+  }
+
+  const segments = splitBlocks(text);
   const root = rootType(doc);
 
   if (!(root instanceof Y.XmlText)) {
     throw new Error("Issue body uses the legacy layout and cannot be rewritten");
   }
+
+  // An empty body keeps one empty paragraph: a root without children looks
+  // like a deleted legacy fragment and would lock further writes behind 409.
+  const blocks = segments.length > 0 ? segments : [""];
 
   doc.transact(() => {
     root.delete(0, root.length);
