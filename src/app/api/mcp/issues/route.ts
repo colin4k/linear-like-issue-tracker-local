@@ -5,6 +5,7 @@ import { withCollabDoc } from "@/lib/server/collab";
 import { assertMcpToken } from "@/lib/server/mcp-auth";
 import { writeDescriptionText } from "@/lib/server/description";
 import { syncIssueSummary } from "@/lib/server/summary-sync";
+import { MAX_DESCRIPTION, MAX_TITLE, sanitizeLinks } from "@/lib/server/validate";
 import {
   ensureIssueEntry,
   getIssueRoomName,
@@ -94,6 +95,13 @@ export async function POST(request: NextRequest) {
 
   const title = String(body.title ?? "").trim();
   if (!title) return bad("title is required");
+  if (title.length > MAX_TITLE) return bad(`title is longer than ${MAX_TITLE} characters`);
+  if (typeof body.description === "string" && body.description.length > MAX_DESCRIPTION) {
+    return bad(`description is longer than ${MAX_DESCRIPTION} characters; attach long content instead`);
+  }
+
+  const links = sanitizeLinks(body.links);
+  if (links === null) return bad("links must be absolute http(s) URLs");
 
   const progress = String(body.progress ?? "none");
   const priority = String(body.priority ?? "none");
@@ -122,10 +130,9 @@ export async function POST(request: NextRequest) {
         writeDescriptionText(doc, body.description);
       }
 
-      if (body.links?.length) {
-        const links = doc.getArray<string>("links");
-        const unique = Array.from(new Set(body.links.map((l) => l.trim()).filter(Boolean)));
-        doc.transact(() => links.insert(0, unique));
+      if (links.length) {
+        const linksArray = doc.getArray<string>("links");
+        doc.transact(() => linksArray.insert(0, links));
       }
     });
 

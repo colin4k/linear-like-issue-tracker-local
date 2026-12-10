@@ -4,7 +4,8 @@ import { withCollabDoc } from "@/lib/server/collab";
 import { assertMcpToken } from "@/lib/server/mcp-auth";
 import { readDescriptionText, writeDescriptionText } from "@/lib/server/description";
 import { syncIssueSummary } from "@/lib/server/summary-sync";
-import { getIssueRoomName } from "@/collab/issues";
+import { MAX_DESCRIPTION, MAX_TITLE, sanitizeLinks } from "@/lib/server/validate";
+import { deleteIssueFromIndex, getIssueRoomName } from "@/collab/issues";
 import { readIssue, setProperty, setTitle } from "@/collab/issue";
 import type { IssueLabelId, IssuePriorityId, IssueProgressId } from "@/config";
 
@@ -98,6 +99,19 @@ export async function PATCH(
     if (!LABELS.has(label)) return bad(`Unknown label "${label}"`);
   }
 
+  if (body.title !== undefined) {
+    const next = String(body.title).trim();
+    if (!next) return bad("title cannot be empty");
+    if (next.length > MAX_TITLE) return bad(`title is longer than ${MAX_TITLE} characters`);
+    body.title = next;
+  }
+  if (body.description !== undefined && String(body.description).length > MAX_DESCRIPTION) {
+    return bad(`description is longer than ${MAX_DESCRIPTION} characters; attach long content instead`);
+  }
+
+  const links = body.links !== undefined ? sanitizeLinks(body.links) : undefined;
+  if (links === null) return bad("links must be absolute http(s) URLs");
+
   try {
     const updated = await withCollabDoc(getIssueRoomName(issueId), (doc) => {
       const current = readIssue(doc);
@@ -124,12 +138,11 @@ export async function PATCH(
           if (unique.length) labels.insert(0, unique as IssueLabelId[]);
         });
       }
-      if (body.links !== undefined) {
-        const links = doc.getArray<string>("links");
+      if (links !== undefined) {
+        const linksArray = doc.getArray<string>("links");
         doc.transact(() => {
-          links.delete(0, links.length);
-          const unique = Array.from(new Set(body.links!.map((l) => l.trim()).filter(Boolean)));
-          if (unique.length) links.insert(0, unique);
+          linksArray.delete(0, linksArray.length);
+          if (links.length) linksArray.insert(0, links);
         });
       }
 
@@ -159,4 +172,29 @@ export async function PATCH(
       { status: 502 }
     );
   }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ issueId: string }> }
+) {
+  const unauthorized = assertMcpToken(request);
+  if (unauthorized) return unauthorized;
+
+  const { issueId } = await context.params;
+  if (!ISSUE_ID.test(issueId)) return bad("Invalid issueId");
+
+  const room = getIssueRoomName(issueId);
+  const deleted = await withCollabDoc(room, (doc) => {
+    const state = readIssue(doc);
+    if (!state.exists || state.deleted) return false;
+    doc.getMap("meta").set("deleted", true);
+    return true;
+  });
+
+  if (!deleted) return bad("Issue not found", 404);
+
+  await withCollabDoc("index", (doc) => deleteIssueFromIndex(doc, issueId));
+
+  return NextResponse.json({ ok: true, issueId });
 }

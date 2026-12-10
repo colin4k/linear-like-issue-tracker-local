@@ -1,74 +1,119 @@
 import * as Y from "yjs";
 
 /**
- * The issue body is a Lexical document stored in the `root` XmlFragment (see
- * components/Editor.tsx). These helpers convert between that document tree and
- * plain text so the MCP bridge can read and write `description` without
- * pulling Lexical into the server bundle.
+ * The issue body is a Lexical document stored under the shared type `root`.
+ * Current @lexical/yjs versions bind `root` as a Y.XmlText whose children are
+ * paragraph Y.XmlTexts carrying `__type: "paragraph"`; each paragraph starts
+ * with a Y.Map `{ __type: "text" }` embed followed by the plain string.
+ *
+ * Rooms created by the first version of this bridge used a Y.XmlFragment with
+ * XmlElement paragraphs instead. Both shapes are readable; new writes use the
+ * Lexical layout, and legacy rooms keep receiving the legacy layout.
  */
 
-function textOf(node: Y.XmlText): string {
-  return node.toString();
-}
-
-function walk(node: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
-  if (node instanceof Y.XmlText) return textOf(node);
-
+function deltaText(node: Y.XmlText): string {
   let out = "";
-  if (node instanceof Y.XmlElement) {
-    for (const child of node.toArray()) out += walk(child);
+  for (const op of node.toDelta()) {
+    if (typeof op.insert === "string") {
+      out += op.insert;
+    } else if (op.insert instanceof Y.Map) {
+      if (op.insert.get("__type") === "linebreak") out += "\n";
+    }
   }
   return out;
 }
 
-/** Plain-text rendering: blocks joined by blank lines, soft breaks as spaces. */
-export function readDescriptionText(doc: Y.Doc): string {
-  const root = doc.getXmlFragment("root");
-  const blocks: string[] = [];
+function legacyText(node: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
+  if (node instanceof Y.XmlText) return node.toString();
 
-  for (const child of root.toArray()) {
-    const text = walk(child).trim();
-    if (text) blocks.push(text);
+  let out = "";
+  if (node instanceof Y.XmlElement) {
+    for (const child of node.toArray()) out += legacyText(child);
+  }
+  return out;
+}
+
+/** Plain-text rendering: blocks joined by blank lines. */
+export function readDescriptionText(doc: Y.Doc): string {
+  const root = doc.get("root");
+
+  if (root instanceof Y.XmlText) {
+    const blocks: string[] = [];
+    for (const op of root.toDelta()) {
+      const insert = op.insert as unknown;
+      if (insert instanceof Y.XmlText) {
+        const text = deltaText(insert).trim();
+        if (text) blocks.push(text);
+      } else if (insert instanceof Y.XmlElement) {
+        const text = legacyText(insert).trim();
+        if (text) blocks.push(text);
+      } else if (typeof insert === "string") {
+        const text = insert.trim();
+        if (text) blocks.push(text);
+      }
+    }
+    return blocks.join("\n\n");
   }
 
-  return blocks.join("\n\n");
+  if (root instanceof Y.XmlFragment) {
+    const blocks: string[] = [];
+    for (const child of root.toArray()) {
+      const text = legacyText(child).trim();
+      if (text) blocks.push(text);
+    }
+    return blocks.join("\n\n");
+  }
+
+  return "";
 }
 
-function blockKey(): string {
-  const rand = Math.random().toString(36).slice(2, 10);
-  return `${Date.now().toString(36)}${rand}`;
-}
-
-/**
- * Replaces the whole body with plain paragraphs. Each paragraph carries a
- * `__lexicalKey` so the Lexical binding reuses the node instead of cloning it.
- */
-export function writeDescriptionText(doc: Y.Doc, text: string) {
-  const root = doc.getXmlFragment("root");
-  const blocks = text
+function splitBlocks(text: string): string[] {
+  return text
     .replace(/\r\n/g, "\n")
     .split(/\n{2,}/)
     .map((block) => block.replace(/\n/g, " ").trim())
     .filter(Boolean);
+}
+
+function lexicalParagraph(text: string): Y.XmlText {
+  const paragraph = new Y.XmlText();
+  paragraph.setAttribute("__type", "paragraph");
+  const marker = new Y.Map<string>();
+  marker.set("__type", "text");
+  paragraph.insertEmbed(0, marker);
+  if (text) paragraph.insert(1, text);
+  return paragraph;
+}
+
+function legacyParagraph(text: string): Y.XmlElement {
+  const paragraph = new Y.XmlElement("paragraph");
+  paragraph.insert(0, [new Y.XmlText(text)]);
+  return paragraph;
+}
+
+/**
+ * Replaces the whole body with plain paragraphs. New rooms get the Lexical
+ * layout; rooms created by the legacy writer keep the XmlFragment layout so
+ * the two never mix inside one document.
+ */
+export function writeDescriptionText(doc: Y.Doc, text: string) {
+  const blocks = splitBlocks(text);
+  const root = doc.get("root") ?? doc.get("root", Y.XmlText);
 
   doc.transact(() => {
-    root.delete(0, root.length);
-
-    if (blocks.length === 0) {
-      const empty = new Y.XmlElement("paragraph");
-      empty.setAttribute("__lexicalKey", blockKey());
-      empty.insert(0, [new Y.XmlText("")]);
-      root.insert(0, [empty]);
+    if (root instanceof Y.XmlText) {
+      root.delete(0, root.length);
+      blocks.forEach((block, index) =>
+        (root as unknown as { insert(i: number, content: unknown[]): void }).insert(index, [
+          lexicalParagraph(block),
+        ])
+      );
       return;
     }
 
-    blocks.forEach((block, index) => {
-      const paragraph = new Y.XmlElement("paragraph");
-      paragraph.setAttribute("__lexicalKey", blockKey());
-      const textNode = new Y.XmlText(block);
-      textNode.setAttribute("__lexicalKey", blockKey());
-      paragraph.insert(0, [textNode]);
-      root.insert(index, [paragraph]);
-    });
+    if (root instanceof Y.XmlFragment) {
+      root.delete(0, root.length);
+      blocks.forEach((block, index) => root.insert(index, [legacyParagraph(block)]));
+    }
   });
 }
