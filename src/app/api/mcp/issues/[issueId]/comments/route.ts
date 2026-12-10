@@ -101,7 +101,11 @@ export async function POST(
       return NextResponse.json({ error: "Issue not found" }, { status: 404 });
     }
 
-    await syncIssueSummary(issueId);
+    try {
+      await syncIssueSummary(issueId);
+    } catch (syncError) {
+      console.error("MCP add comment: summary sync failed", syncError);
+    }
 
     return NextResponse.json({ comment: created });
   } catch (error) {

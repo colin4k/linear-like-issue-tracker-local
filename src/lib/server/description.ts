@@ -58,25 +58,45 @@ function rootType(doc: Y.Doc): RootType {
 
 export type DescriptionLayout = "lexical" | "legacy" | "unsupported";
 
+type PlaceholderItem = {
+  content?: { type?: unknown } | null;
+  right?: PlaceholderItem | null;
+};
+
 /**
  * A room that has never been resolved in this process only exposes an
  * AbstractType placeholder, and `doc.get("root", Y.XmlText)` would silently
- * convert it — so legacy detection has to peek at the first struct instead.
+ * convert it — so legacy detection has to peek at the struct chain instead.
+ *
+ * Walk the whole chain rather than just the first struct: deleting the first
+ * paragraph (a common edit in legacy rooms) leaves a ContentDeleted tombstone
+ * at `_start`, and stopping there would misread the room as the Lexical
+ * layout and let a legacy body be overwritten. ContentDeleted carries no
+ * `type`, which is what distinguishes it from an actual content struct.
  */
 function placeholderLayout(doc: Y.Doc): DescriptionLayout {
-  const holder = doc.share.get("root") as
-    | { _start?: { content?: unknown } | null }
-    | undefined;
-  const content = holder?._start?.content;
-  if (content && (content as { constructor?: { name?: string } })?.constructor?.name === "ContentType") {
-    const type = (content as { type?: unknown }).type;
+  const holder = doc.share.get("root") as { _start?: PlaceholderItem | null } | undefined;
+  let item = holder?._start ?? null;
+
+  while (item) {
+    const type = item.content?.type;
     if (type instanceof Y.XmlElement) return "legacy";
+    if (type instanceof Y.AbstractType) return "unsupported";
+    // Any other content type means this placeholder is not an XmlFragment
+    // holding paragraphs; refuse instead of guessing.
+    if (type !== undefined) return "unsupported";
+    item = item.right ?? null;
   }
-  // ContentString / ContentEmbed / unknown: the Lexical layout.
+
   return "lexical";
 }
 
-/** Layout of the stored body; callers can refuse writes to legacy rooms. */
+/**
+ * Layout of the stored body; callers can refuse writes to legacy rooms.
+ * Call it before ANY `doc.get("root", …)`: resolving the placeholder converts
+ * it to a Y.XmlText, after which this function can no longer tell the two
+ * layouts apart.
+ */
 export function getDescriptionLayout(doc: Y.Doc): DescriptionLayout {
   const existing = doc.share.get("root");
   if (existing instanceof Y.XmlText) return "lexical";

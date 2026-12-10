@@ -146,7 +146,11 @@ export async function POST(request: NextRequest) {
       ensureIssueEntry(doc, issueId);
     });
 
-    await syncIssueSummary(issueId);
+    try {
+      await syncIssueSummary(issueId);
+    } catch (syncError) {
+      console.error("MCP create issue: summary sync failed", syncError);
+    }
 
     return NextResponse.json({
       issueId,
