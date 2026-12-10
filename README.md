@@ -160,7 +160,7 @@ on CodeSandbox, create the `LIVEBLOCKS_SECRET_KEY` environment variable as a
 
 - `description` ≤ 20,000 字符；`comments.body` ≤ 20,000 字符；`title` ≤ 200 字符。
 - `links` 只接受 absolute `http(s)` URL，其余返回 400。
-- 旧布局（`Y.XmlFragment`）房间的 `description` 只读：写入返回 409，不会把旧正文转成新结构。
+- 旧布局（`Y.XmlFragment`）房间的 `description` 只读：写入返回 409，不会把旧正文转成新结构；段落被删空、只剩墓碑的房间同样按旧布局拒绝。
 - `DELETE` 幂等：重复删除返回 200；软删 `meta.deleted` 并从索引移除。
 - 建单/评论写入成功后，索引摘要同步失败只记录日志，响应仍是成功（避免调用方重试产生重复数据）。
 
