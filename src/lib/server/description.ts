@@ -33,9 +33,20 @@ function legacyText(node: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
   return out;
 }
 
+type RootType = Y.XmlText | Y.XmlFragment;
+
+/** `doc.get(name)` alone returns an untyped placeholder; ask for a concrete type. */
+function rootType(doc: Y.Doc): RootType {
+  try {
+    return doc.get("root", Y.XmlText) as Y.XmlText;
+  } catch {
+    return doc.get("root", Y.XmlFragment) as Y.XmlFragment;
+  }
+}
+
 /** Plain-text rendering: blocks joined by blank lines. */
 export function readDescriptionText(doc: Y.Doc): string {
-  const root = doc.get("root");
+  const root = rootType(doc);
 
   if (root instanceof Y.XmlText) {
     const blocks: string[] = [];
@@ -98,7 +109,7 @@ function legacyParagraph(text: string): Y.XmlElement {
  */
 export function writeDescriptionText(doc: Y.Doc, text: string) {
   const blocks = splitBlocks(text);
-  const root = doc.get("root") ?? doc.get("root", Y.XmlText);
+  const root = rootType(doc);
 
   doc.transact(() => {
     if (root instanceof Y.XmlText) {
