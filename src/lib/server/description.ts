@@ -42,12 +42,19 @@ function rootType(doc: Y.Doc): RootType {
   const existing = doc.share.get("root");
   if (existing instanceof Y.XmlText) return existing;
   if (existing instanceof Y.XmlFragment) return existing;
-  if (existing) {
-    throw new Error(
-      `Unsupported description root type: ${existing.constructor.name}`
+  // A remote document only materialises an AbstractType placeholder until a
+  // concrete type is requested, so ask for one instead of rejecting it.
+  if (existing && !(existing instanceof Y.AbstractType)) {
+    const name = String(
+      (existing as { constructor?: { name?: string } }).constructor?.name ?? "unknown"
     );
+    throw new Error(`Unsupported description root type: ${name}`);
   }
-  return doc.get("root", Y.XmlText) as Y.XmlText;
+  try {
+    return doc.get("root", Y.XmlText) as Y.XmlText;
+  } catch {
+    return doc.get("root", Y.XmlFragment) as Y.XmlFragment;
+  }
 }
 
 /** Plain-text rendering: blocks joined by blank lines. */
