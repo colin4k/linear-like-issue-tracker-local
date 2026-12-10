@@ -52,7 +52,7 @@ function relativeTime(at: number) {
 }
 
 export function Inbox() {
-  const { doc, synced } = useCollab();
+  const { doc, synced, error, retry } = useCollab();
   const revision = useRevision(doc);
   const [me, setMe] = useState<UserInfo | null>(null);
   const [seen, setSeen] = useState<SeenMap>({});
@@ -119,7 +119,20 @@ export function Inbox() {
         </span>
         <div className="flex items-center gap-3">
           <span className="text-xs text-neutral-500">
-            {synced ? `${notifications.length} threads` : "Connecting…"}
+            {synced ? (
+              `${notifications.length} threads`
+            ) : error ? (
+              <button
+                type="button"
+                onClick={retry}
+                className="underline decoration-dotted text-red-600"
+                title={error}
+              >
+                Connection failed · Retry
+              </button>
+            ) : (
+              "Connecting…"
+            )}
           </span>
           <button
             onClick={markAllSeen}

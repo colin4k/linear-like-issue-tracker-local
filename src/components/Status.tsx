@@ -5,14 +5,19 @@ import { SyncCompleteIcon } from "@/icons/SyncCompleteIcon";
 import { SyncSpinnerIcon } from "@/icons/SyncSpinnerIcon";
 
 export function Status() {
-  const { status, synced, error } = useCollab();
+  const { status, synced, error, retry } = useCollab();
 
   if (error) {
     return (
-      <div className="flex items-center text-red-600 font-semibold gap-1.5 text-xs">
+      <button
+        type="button"
+        onClick={retry}
+        title={error}
+        className="flex items-center text-red-600 font-semibold gap-1.5 text-xs cursor-pointer"
+      >
         <span className="w-5 h-5 flex items-center justify-center">!</span>
-        Connection error
-      </div>
+        Connection error · Retry
+      </button>
     );
   }
 

@@ -8,7 +8,7 @@ import { useCollab, useRevision } from "@/collab/room";
 import { readSummaries } from "@/collab/issues";
 
 export function IssuesList() {
-  const { doc, synced } = useCollab();
+  const { doc, synced, error, retry } = useCollab();
   const revision = useRevision(doc);
 
   const issues = useMemo(() => readSummaries(doc), [doc, revision]);
@@ -23,7 +23,20 @@ export function IssuesList() {
       <div className="flex items-center justify-between px-4 text-sm border-b h-10 sticky top-0 bg-neutral-50 z-10">
         <span className="font-medium">Issues</span>
         <span className="text-xs text-neutral-500">
-          {synced ? `${issues.length} total` : "Connecting…"}
+          {synced ? (
+            `${issues.length} total`
+          ) : error ? (
+            <button
+              type="button"
+              onClick={retry}
+              className="underline decoration-dotted text-red-600"
+              title={error}
+            >
+              Connection failed · Retry
+            </button>
+          ) : (
+            "Connecting…"
+          )}
         </span>
       </div>
 

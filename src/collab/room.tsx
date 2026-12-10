@@ -10,11 +10,11 @@ import {
   ReactNode,
   useContext,
   useEffect,
+  useCallback,
   useMemo,
   useState,
 } from "react";
 import { getIdentity } from "./identity";
-import { ISSUE_ROOM_PREFIX } from "./issues";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -24,6 +24,8 @@ export type CollabRoomState = {
   status: ConnectionStatus;
   synced: boolean;
   error: string | null;
+  /** Rebuild the room connection (used by the retry affordance). */
+  retry: () => void;
 };
 
 const INITIAL: CollabRoomState = {
@@ -32,6 +34,7 @@ const INITIAL: CollabRoomState = {
   status: "connecting",
   synced: false,
   error: null,
+  retry: () => {},
 };
 
 const CollabContext = createContext<CollabRoomState>(INITIAL);
@@ -39,7 +42,11 @@ const CollabContext = createContext<CollabRoomState>(INITIAL);
 export const COLLAB_URL =
   process.env.NEXT_PUBLIC_COLLAB_URL || "ws://localhost:1234";
 
-async function fetchToken(
+const TOKEN_ATTEMPTS = 3;
+const SYNC_TIMEOUT_MS = 6000;
+const MAX_AUTO_RETRIES = 2;
+
+async function fetchTokenOnce(
   room: string
 ): Promise<{ token: string; url: string } | null> {
   try {
@@ -64,6 +71,19 @@ async function fetchToken(
   }
 }
 
+async function fetchToken(
+  room: string
+): Promise<{ token: string; url: string } | null> {
+  for (let attempt = 0; attempt < TOKEN_ATTEMPTS; attempt += 1) {
+    const result = await fetchTokenOnce(room);
+    if (result) return result;
+    if (attempt < TOKEN_ATTEMPTS - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+  return null;
+}
+
 export function CollabRoom({
   name,
   children,
@@ -74,30 +94,36 @@ export function CollabRoom({
   fallback?: ReactNode;
 }) {
   const [state, setState] = useState<CollabRoomState>(INITIAL);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
     let cancelled = false;
     let provider: HocuspocusProvider | null = null;
     let doc: Y.Doc | null = null;
+    let watchdog: ReturnType<typeof setTimeout> | null = null;
+    let synced = false;
 
     (async () => {
       const credentials = await fetchToken(name);
       if (cancelled) return;
 
-      const token = credentials?.token;
       const url = credentials?.url || COLLAB_URL;
-
       doc = new Y.Doc();
 
+      // Keep the socket handle: with an explicit websocketProvider the
+      // document provider does not connect on its own.
+      const websocketProvider = new HocuspocusProviderWebsocket({
+        url,
+        autoConnect: false,
+      });
+
       provider = new HocuspocusProvider({
-        websocketProvider: new HocuspocusProviderWebsocket({
-          url,
-          autoConnect: false,
-        }),
+        websocketProvider,
         url,
         name,
         document: doc,
-        token: token ?? undefined,
+        token: credentials?.token,
         onStatus: ({ status }) => {
           if (cancelled) return;
           setState((prev) => ({
@@ -107,6 +133,11 @@ export function CollabRoom({
         },
         onSynced: () => {
           if (cancelled) return;
+          synced = true;
+          if (watchdog) {
+            clearTimeout(watchdog);
+            watchdog = null;
+          }
           setState((prev) => ({
             ...prev,
             synced: true,
@@ -123,16 +154,22 @@ export function CollabRoom({
         },
       });
 
-      // Creating the provider with an explicit websocketProvider disables its
-      // automatic attach, so bind the document/socket listeners ourselves.
       provider.attach();
+      websocketProvider.connect();
 
-      // Issue rooms defer the connection to the collaboration plugin so the
-      // editor is mounted before the initial sync arrives. Rooms without an
-      // editor (the issue index) would otherwise sit on "Connecting…" forever.
-      if (!name.startsWith(ISSUE_ROOM_PREFIX)) {
-        void provider.configuration.websocketProvider?.connect();
-      }
+      // If the first sync never lands (server down, wrong host, blocked
+      // port) the UI would sit on "Connecting…" forever: rebuild instead.
+      watchdog = setTimeout(() => {
+        if (cancelled || synced) return;
+        if (attempt < MAX_AUTO_RETRIES) {
+          setAttempt((value) => value + 1);
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          error: `Cannot reach the collaboration server at ${url}. Check that port 1234 is reachable from this machine.`,
+        }));
+      }, SYNC_TIMEOUT_MS);
 
       const identity = getIdentity();
       provider.awareness?.setLocalStateField("user", {
@@ -148,15 +185,17 @@ export function CollabRoom({
         status: "connecting",
         synced: false,
         error: null,
+        retry,
       });
     })();
 
     return () => {
       cancelled = true;
+      if (watchdog) clearTimeout(watchdog);
       provider?.destroy();
       doc?.destroy();
     };
-  }, [name]);
+  }, [name, attempt, retry]);
 
   return (
     <CollabContext.Provider value={state}>{children}</CollabContext.Provider>
