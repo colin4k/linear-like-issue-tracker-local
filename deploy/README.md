@@ -46,7 +46,9 @@ WantedBy=default.target
 - 构建：`npm ci && npm run build`
 - 启动：`PORT=3100 npm start`
 - 附件：`POST /api/upload` 落盘并返回元数据，`GET /api/files/<room>/<id>/<name>` 读取（`?download=1` 走附件下载）
-- 正文协同：`/api/collab-token` 签发 JWT，浏览器直连 `COLLAB_URL`
+- 正文协同：`/api/collab-token` 签发 JWT，浏览器直连协作服务
+  - 默认按页面访问的主机名推导：`ws(s)://<请求 Host>:<COLLAB_PORT 或 1234>`，所以用 IP、域名、隧道哪个入口都能连上
+  - 如果 WebSocket 走的是另一个地址（例如反代只转发 3100），在 `.env.local` 里设 `COLLAB_PUBLIC_URL=wss://collab.example.com` 显式覆盖
 
 systemd 用户服务 `llt-web.service`：
 
