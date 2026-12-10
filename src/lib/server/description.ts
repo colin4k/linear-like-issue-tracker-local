@@ -104,9 +104,10 @@ export function writeDescriptionText(doc: Y.Doc, text: string) {
     if (root instanceof Y.XmlText) {
       root.delete(0, root.length);
       blocks.forEach((block, index) =>
-        (root as unknown as { insert(i: number, content: unknown[]): void }).insert(index, [
-          lexicalParagraph(block),
-        ])
+        (root as unknown as { insertEmbed(i: number, content: unknown): void }).insertEmbed(
+          index,
+          lexicalParagraph(block)
+        )
       );
       return;
     }
