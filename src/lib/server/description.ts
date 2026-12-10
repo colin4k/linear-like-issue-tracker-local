@@ -78,17 +78,25 @@ function placeholderLayout(doc: Y.Doc): DescriptionLayout {
   const holder = doc.share.get("root") as { _start?: PlaceholderItem | null } | undefined;
   let item = holder?._start ?? null;
 
+  let sawTombstone = false;
+
   while (item) {
     const type = item.content?.type;
     if (type instanceof Y.XmlElement) return "legacy";
+    // A Lexical room stores each paragraph as an embedded Y.XmlText, so this
+    // has to be recognised before the generic AbstractType branch.
+    if (type instanceof Y.XmlText) return "lexical";
     if (type instanceof Y.AbstractType) return "unsupported";
     // Any other content type means this placeholder is not an XmlFragment
     // holding paragraphs; refuse instead of guessing.
     if (type !== undefined) return "unsupported";
+    sawTombstone = true;
     item = item.right ?? null;
   }
 
-  return "lexical";
+  // A legacy room whose paragraphs were all deleted keeps only tombstones;
+  // calling it the Lexical layout would let a write rewrite the room.
+  return sawTombstone ? "unsupported" : "lexical";
 }
 
 /**
