@@ -1,17 +1,6 @@
 "use client";
 
-import {
-  ClientSideSuspense,
-  useMutation,
-  useStorage,
-} from "@liveblocks/react/suspense";
-import {
-  ChangeEvent,
-  useCallback,
-  KeyboardEvent,
-  useEffect,
-  useRef,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
   $getSelection,
@@ -19,51 +8,37 @@ import {
   COMMAND_PRIORITY_NORMAL,
   KEY_ARROW_UP_COMMAND,
 } from "lexical";
+import { useCollab, useRevision } from "@/collab/room";
+import { readIssue, setTitle } from "@/collab/issue";
 
 export function EditorTitle() {
-  const title = useStorage((root) => root.meta.title);
-  const [editor] = useLexicalComposerContext();
-
-  // Update title
-  const handleChange = useMutation(
-    ({ storage }, e: ChangeEvent<HTMLInputElement>) => {
-      storage.get("meta").set("title", e.target.value);
-    },
-    []
-  );
-
-  // Go to editor when down arrow pressed
-  const handleKeyDown = useCallback((e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown") {
-      setTimeout(() => editor._rootElement?.focus());
-    }
-  }, []);
-
-  // Go to input when up arrow pressed in first position of editor
+  const { doc } = useCollab();
+  const revision = useRevision(doc);
+  const state = useMemo(() => readIssue(doc), [doc, revision]);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  useUpArrowAtTopListener(() => {
-    inputRef.current?.focus();
-  });
-
-  return (
-    <input
-      ref={inputRef}
-      type="text"
-      value={title}
-      onChange={handleChange}
-      onKeyDown={handleKeyDown}
-      className="outline-none block w-full text-2xl font-bold bg-transparent"
-    />
-  );
-}
-
-function useUpArrowAtTopListener(callback: () => void) {
   const [editor] = useLexicalComposerContext();
+
+  const handler = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (!doc) return;
+      setTitle(doc, e.target.value);
+    },
+    [doc]
+  );
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "ArrowDown") {
+        setTimeout(() => editor._rootElement?.focus());
+      }
+    },
+    [editor]
+  );
 
   useEffect(() => {
     return editor.registerCommand(
       KEY_ARROW_UP_COMMAND,
-      (event: KeyboardEvent) => {
+      () => {
         const selection = $getSelection();
         if ($isRangeSelection(selection) && selection.isCollapsed()) {
           const topElement = selection.anchor
@@ -71,10 +46,8 @@ function useUpArrowAtTopListener(callback: () => void) {
             .getTopLevelElementOrThrow();
           const firstChild = topElement.getParentOrThrow().getFirstChild();
 
-          // Check if the anchor node is the first child and at the start
           if (topElement.is(firstChild) && selection.anchor.offset === 0) {
-            callback();
-            event.preventDefault();
+            inputRef.current?.focus();
             return true;
           }
         }
@@ -83,4 +56,16 @@ function useUpArrowAtTopListener(callback: () => void) {
       COMMAND_PRIORITY_NORMAL
     );
   }, [editor]);
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      value={state.title}
+      onChange={handler}
+      onKeyDown={handleKeyDown}
+      placeholder="Issue title"
+      className="outline-none block w-full text-2xl font-bold bg-transparent"
+    />
+  );
 }

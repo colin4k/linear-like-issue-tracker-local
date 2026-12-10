@@ -1,149 +1,63 @@
 "use client";
 
-import {
-  ClientSideSuspense,
-  useMutation,
-  useStorage,
-} from "@liveblocks/react/suspense";
 import { useMemo } from "react";
 import { PRIORITY_STATES, PROGRESS_STATES } from "@/config";
-import { AI_USER_INFO, getUsers } from "@/database";
 import { Select } from "@/components/Select";
-import { ImmutableStorage } from "@/liveblocks.config";
-import { AiPresenceEditFrame } from "@/components/AiPresenceEditFrame";
-import { AI_EDITING_TYPE } from "@/lib/ai-editing-presence-types";
+import { useCollab, useRevision } from "@/collab/room";
+import { readIssue, setProperty } from "@/collab/issue";
+import { getIdentity } from "@/collab/identity";
+import type { UserInfo } from "@/collab/types";
 
-export function IssueProperties({
-  storageFallback,
-}: {
-  storageFallback: ImmutableStorage;
-}) {
-  const assigneeUsers = useMemo(
-    () => getUsers().filter((u) => u.id !== AI_USER_INFO.id),
-    []
-  );
-
-  return (
-    <ClientSideSuspense
-      fallback={<IssuePropertiesFallback storageFallback={storageFallback} />}
-    >
-      <Properties assigneeUsers={assigneeUsers} />
-    </ClientSideSuspense>
-  );
-}
-
-export function IssuePropertiesFallback({
-  storageFallback,
-}: {
-  storageFallback: ImmutableStorage;
-}) {
-  const assigneeUsers = getUsers().filter((u) => u.id !== AI_USER_INFO.id);
-
-  return (
-    <div className="text-sm flex flex-col gap-3 justify-start items-start font-medium pt-1 -mb-1 pointer-events-none">
-      <div className="block bg-transparent border-0 h-7 w-32 px-2 rounded-md transition-colors whitespace-nowrap">
-        {
-          PROGRESS_STATES.find(
-            (p) => p.id === storageFallback.properties.progress
-          )?.jsx
-        }
-      </div>
-      <div className="block bg-transparent border-0 h-7 w-32 px-2 rounded-md transition-colors whitespace-nowrap">
-        {
-          PRIORITY_STATES.find(
-            (p) => p.id === storageFallback.properties.priority
-          )?.jsx
-        }
-      </div>
-      <div className="block bg-transparent border-0 pl-2 pb-2 rounded-md transition-colors whitespace-nowrap">
-        {storageFallback.properties.assignedTo === "none" ? (
-          <span className="text-neutral-600">Not assigned</span>
-        ) : (
-          <AvatarAndName
-            user={
-              assigneeUsers.find(
-                (p) => p.id === storageFallback.properties.assignedTo
-              ) || null
-            }
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Properties({
-  assigneeUsers,
-}: {
-  assigneeUsers: Liveblocks["UserMeta"][];
-}) {
-  const properties = useStorage((root) => root.properties);
-
-  const editProperty = useMutation(({ storage }, prop, value) => {
-    if (prop === "assignedTo" && value === AI_USER_INFO.id) {
-      storage.get("properties").set(prop, "none");
-      return;
-    }
-    storage.get("properties").set(prop, value);
-  }, []);
+export function IssueProperties() {
+  const { doc } = useCollab();
+  const revision = useRevision(doc);
+  const state = useMemo(() => readIssue(doc), [doc, revision]);
+  const identity = useMemo(() => getIdentity(), []);
 
   const assigneeItems = useMemo(
     () => [
       { id: "none", jsx: <div className="text-neutral-600">Not assigned</div> },
-      ...assigneeUsers.map((user) => ({
-        id: user.id,
-        jsx: <AvatarAndName user={user} />,
-      })),
+      { id: identity.id, jsx: <AvatarAndName user={identity} /> },
     ],
-    [assigneeUsers]
+    [identity]
   );
 
   return (
     <div className="text-sm flex flex-col gap-3 justify-start items-start font-medium">
-      <AiPresenceEditFrame editingType={AI_EDITING_TYPE.PROGRESS}>
-        <Select
-          id="progress"
-          value={properties.progress}
-          items={PROGRESS_STATES as any}
-          adjustFirstItem="split"
-          onValueChange={(val) => editProperty("progress", val)}
-        />
-      </AiPresenceEditFrame>
+      <Select
+        id="progress"
+        value={state.progress}
+        items={PROGRESS_STATES as never}
+        adjustFirstItem="split"
+        onValueChange={(value) => doc && setProperty(doc, "progress", value)}
+      />
 
-      <AiPresenceEditFrame editingType={AI_EDITING_TYPE.PRIORITY}>
-        <Select
-          id="priority"
-          value={properties.priority}
-          items={PRIORITY_STATES as any}
-          adjustFirstItem="split"
-          onValueChange={(val) => editProperty("priority", val)}
-        />
-      </AiPresenceEditFrame>
+      <Select
+        id="priority"
+        value={state.priority}
+        items={PRIORITY_STATES as never}
+        adjustFirstItem="split"
+        onValueChange={(value) => doc && setProperty(doc, "priority", value)}
+      />
 
-      <AiPresenceEditFrame editingType={AI_EDITING_TYPE.ASSIGNED_TO}>
-        <Select
-          id="assignedTo"
-          value={properties.assignedTo}
-          items={assigneeItems}
-          adjustFirstItem="split"
-          onValueChange={(val) => editProperty("assignedTo", val)}
-        />
-      </AiPresenceEditFrame>
+      <Select
+        id="assignedTo"
+        value={state.assignedTo}
+        items={assigneeItems}
+        adjustFirstItem="split"
+        onValueChange={(value) => doc && setProperty(doc, "assignedTo", value)}
+      />
     </div>
   );
 }
 
-function AvatarAndName({ user }: { user: Liveblocks["UserMeta"] | null }) {
-  if (!user) {
-    return <div className="text-neutral-600">Not assigned</div>;
-  }
-
+function AvatarAndName({ user }: { user: UserInfo }) {
   return (
     <div className="flex items-center gap-2">
       <div className="block w-4 h-4 rounded-full overflow-hidden">
-        <img src={user.info.avatar} alt={user.info.name} />
+        <img src={user.avatar} alt={user.name} />
       </div>
-      {user.info.name}
+      {user.name}
     </div>
   );
 }

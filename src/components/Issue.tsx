@@ -1,109 +1,75 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo } from "react";
 import { Presence } from "@/components/Presence";
 import { Comments } from "@/components/Comments";
 import { Editor } from "@/components/Editor";
 import { IssueProperties } from "@/components/IssueProperties";
 import { IssueLabels } from "@/components/IssueLabels";
 import { IssueActions } from "@/components/IssueActions";
-import { IssueAiButton } from "@/components/IssueAiButton";
-import { liveblocks } from "@/liveblocks.server.config";
-import { withLexicalDocument } from "@liveblocks/node-lexical";
-import { getRoomId } from "@/config";
-import { ISSUE_LEXICAL_NODES } from "@/lib/issue-lexical-nodes";
 import { IssueLinks } from "@/components/IssueLinks";
-import { $convertToMarkdownString, TRANSFORMERS } from "@lexical/markdown";
-import { marked } from "marked";
-import sanitizeHtml from "sanitize-html";
-import Link from "next/link";
-import { Status } from "./Status";
+import { Attachments } from "@/components/Attachments";
+import { Status } from "@/components/Status";
+import { useCollab, useRevision } from "@/collab/room";
+import { readIssue } from "@/collab/issue";
 
-export async function Issue({ issueId }: { issueId: string }) {
-  const roomId = getRoomId(issueId);
+export function Issue({ issueId }: { issueId: string }) {
+  const { doc, provider, synced, error } = useCollab();
+  const revision = useRevision(doc);
+  const state = useMemo(() => readIssue(doc), [doc, revision]);
 
-  // Get storage contents of room (e.g. issue properties) to render placeholder on load
-  async function fetchStorage() {
-    "use cache";
-    const storagePromise = liveblocks.getStorageDocument(roomId, "json");
-    return storagePromise;
-  }
+  // Keep the shared index (issue list) in step with edits made in this room.
+  const summaryKey = [
+    state.title,
+    state.progress,
+    state.priority,
+    state.assignedTo,
+    state.labels.join(","),
+    state.attachments.length,
+  ].join("|");
 
-  // Get content and convert it to markdown for displaying a placeholder
-  async function fetchContentHtml() {
-    "use cache";
-    const contentHtmlPromise = withLexicalDocument(
-      {
-        roomId,
-        client: liveblocks,
-        nodes: [...ISSUE_LEXICAL_NODES],
-      },
-      async (doc) => {
-        let markdown = "";
+  useEffect(() => {
+    if (!synced || !state.exists) return;
 
-        doc.getEditorState().read(() => {
-          // Get markdown version of Lexical state
-          markdown = $convertToMarkdownString(TRANSFORMERS, undefined, true)
-            // Make new lines display correctly
-            .replace(/\n{2,}/g, (match) =>
-              "<p><br></p>".repeat(match.length - 1)
-            )
-            .replace(/\n(?!$)/g, "\n\n")
-            .replace(/(\n+)$/g, (match) => "<p><br></p>".repeat(match.length));
-        });
+    const timer = setTimeout(() => {
+      void fetch("/api/issues/summary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ issueId }),
+      }).catch(() => undefined);
+    }, 900);
 
-        const rawHtml = await marked(markdown);
+    return () => clearTimeout(timer);
+  }, [issueId, synced, state.exists, summaryKey]);
 
-        return sanitizeHtml(rawHtml, {
-          allowedTags: [
-            "p",
-            "br",
-            "strong",
-            "em",
-            "s",
-            "code",
-            "pre",
-            "blockquote",
-            "ul",
-            "ol",
-            "li",
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "a",
-          ],
-          allowedAttributes: {
-            a: ["href", "name", "target", "rel"],
-          },
-          allowedSchemes: ["http", "https", "mailto"],
-        });
-      }
-    );
-    return contentHtmlPromise;
-  }
-
-  let error;
-  let results;
-
-  try {
-    results = await Promise.all([fetchStorage(), fetchContentHtml()]);
-  } catch (err) {
-    console.log(err);
-    error = err;
-  }
-
-  if (
-    error ||
-    !Array.isArray(results) ||
-    Object.keys(results[0]).length === 0
-  ) {
-    console.log(error);
+  if (error) {
     return (
-      <div className="max-w-[840px] mx-auto pt-20">
-        <h1 className="outline-none block w-full text-2xl font-bold bg-transparent my-6">
-          Issue not found
-        </h1>
-        <div>
+      <div className="max-w-[840px] mx-auto pt-20 px-12">
+        <h1 className="text-2xl font-bold my-6">Cannot connect</h1>
+        <p className="text-sm text-neutral-600">
+          The collaboration server rejected the connection: {error}
+        </p>
+      </div>
+    );
+  }
+
+  if (!provider) {
+    return (
+      <div className="h-full flex flex-col">
+        <header className="flex justify-between border-b h-10 px-4 items-center">
+          <Status />
+        </header>
+        <div className="p-12 text-sm text-neutral-500">Loading issue…</div>
+      </div>
+    );
+  }
+
+  if (synced && !state.exists) {
+    return (
+      <div className="max-w-[840px] mx-auto pt-20 px-12">
+        <h1 className="text-2xl font-bold my-6">Issue not found</h1>
+        <div className="text-sm">
           This issue has been deleted. Go back to the{" "}
           <Link className="font-bold underline" href="/">
             issue list
@@ -113,8 +79,6 @@ export async function Issue({ issueId }: { issueId: string }) {
       </div>
     );
   }
-
-  const [storage, contentHtml] = results;
 
   return (
     <div className="h-full flex flex-col">
@@ -127,14 +91,12 @@ export async function Issue({ issueId }: { issueId: string }) {
           <div className="flex-grow h-full overflow-y-scroll">
             <div className="max-w-[840px] mx-auto py-6 relative">
               <div className="px-12">
-                <Editor
-                  storageFallback={storage}
-                  contentFallback={
-                    <div dangerouslySetInnerHTML={{ __html: contentHtml }} />
-                  }
-                />
+                <Editor />
                 <div className="my-6">
-                  <IssueLinks storageFallback={storage} issueId={issueId} />
+                  <Attachments issueId={issueId} />
+                </div>
+                <div className="my-6">
+                  <IssueLinks />
                 </div>
                 <div className="border-t my-6" />
                 <Comments />
@@ -145,17 +107,15 @@ export async function Issue({ issueId }: { issueId: string }) {
             <div>
               <div className="text-xs font-medium text-neutral-600 mb-2 flex h-10 items-center justify-between gap-1">
                 <span>Properties</span>
-                <IssueAiButton kind="properties" issueId={issueId} />
               </div>
-              <IssueProperties storageFallback={storage} />
+              <IssueProperties />
             </div>
 
             <div>
               <div className="text-xs font-medium text-neutral-600 mb-0 flex h-10 items-center justify-between gap-1">
                 <span>Labels</span>
-                <IssueAiButton kind="labels" issueId={issueId} />
               </div>
-              <IssueLabels storageFallback={storage} />
+              <IssueLabels />
             </div>
 
             <div>

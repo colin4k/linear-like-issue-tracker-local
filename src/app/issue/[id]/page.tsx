@@ -1,44 +1,22 @@
 import { Suspense } from "react";
-import { Room } from "@/app/Room";
-import RoomErrors from "@/components/RoomErrors";
-import { Issue } from "@/components/Issue";
-import { Nav } from "@/components/Nav";
-import { Inbox } from "@/components/Inbox";
-import { DisplayWhenInboxOpen } from "@/components/InboxContext";
-import { IssueShell } from "@/components/IssueShell";
+import { connection } from "next/server";
+import { IssuePage } from "./IssuePage";
 
-export default function PageHome({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  return (
-    <div className="flex flex-row h-full">
-      <nav className="p-2 w-[200px] xl:w-[250px]">
-        <Nav />
-      </nav>
-      <main className="m-2 border flex-grow bg-neutral-50 rounded flex flex-row overflow-hidden">
-        <Suspense fallback={<IssueShell />}>
-          <IssueRoom params={params} />
-        </Suspense>
-      </main>
-    </div>
-  );
+async function IssueRoute({ params }: { params: Promise<{ id: string }> }) {
+  await connection();
+  const { id } = await params;
+
+  return <IssuePage issueId={id} />;
 }
 
-async function IssueRoom({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Room issueId={id}>
-      <DisplayWhenInboxOpen>
-        <div className="border-r w-[200px] xl:w-[300px]">
-          <Inbox />
-        </div>
-      </DisplayWhenInboxOpen>
-      <div className="flex-grow">
-        <Issue issueId={id} />
-      </div>
-      <RoomErrors />
-    </Room>
+    <Suspense
+      fallback={
+        <div className="p-12 text-sm text-neutral-500">Loading issue…</div>
+      }
+    >
+      <IssueRoute params={params} />
+    </Suspense>
   );
 }

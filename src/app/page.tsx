@@ -1,26 +1,16 @@
-import { Suspense } from "react";
-import { Nav } from "@/components/Nav";
-import { liveblocks } from "@/liveblocks.server.config";
-import { RoomWithMetadata } from "@/config";
+"use client";
+
+import { AppShell } from "@/components/AppShell";
 import { IssuesList } from "@/components/IssuesList";
+import { CollabRoom } from "@/collab/room";
+import { INDEX_ROOM } from "@/collab/issues";
 
 export default function PageIssue() {
   return (
-    <div className="flex flex-row h-full">
-      <nav className="p-2 w-[200px] xl:w-[250px]">
-        <Nav />
-      </nav>
-      <main className="m-2 border flex-grow bg-neutral-50 rounded">
-        <Suspense fallback={<IssuesList initialRooms={[]} />}>
-          <IssuesListLoader />
-        </Suspense>
-      </main>
-    </div>
+    <AppShell>
+      <CollabRoom name={INDEX_ROOM}>
+        <IssuesList />
+      </CollabRoom>
+    </AppShell>
   );
-}
-
-async function IssuesListLoader() {
-  "use cache";
-  const rooms = (await liveblocks.getRooms()).data as RoomWithMetadata[];
-  return <IssuesList initialRooms={rooms} />;
 }

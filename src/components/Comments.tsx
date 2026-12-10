@@ -1,476 +1,137 @@
 "use client";
 
-import {
-  useThreads,
-  useRoom,
-  ClientSideSuspense,
-} from "@liveblocks/react/suspense";
-import { useOthers, useSelf, useRoomInfo } from "@liveblocks/react";
-import { ThreadData } from "@liveblocks/client";
-import {
-  Composer,
-  Thread,
-  Comment,
-  Icon,
-  CommentProps,
-} from "@liveblocks/react-ui";
-import { Comment as CommentPrimitive } from "@liveblocks/react-ui/primitives";
-import { useFeedMessages } from "@liveblocks/react";
-import { type ComponentPropsWithoutRef, type ReactNode, useState } from "react";
-import { Mention } from "@/components/Mention";
-import { Link } from "@/components/Link";
-import NextLink from "next/link";
-import { getIssueId, getRoomId, type IssueProgressId } from "@/config";
-import { AiBrainIcon } from "@/icons/AiBrainIcon";
-import { AiCommentChevronIcon } from "@/icons/AiCommentChevronIcon";
-import { IssueThreadBranchIcon } from "@/icons/IssueThreadBranchIcon";
-import { ProgressDoneIcon } from "@/icons/ProgressDoneIcon";
-import { ProgressInProgressIcon } from "@/icons/ProgressInProgressIcon";
-import { ProgressInReviewIcon } from "@/icons/ProgressInReviewIcon";
-import { ProgressTodoIcon } from "@/icons/ProgressTodoIcon";
-import { Markdown } from "@liveblocks/react-ui/_private";
+import { useMemo, useState } from "react";
+import { nanoid } from "nanoid";
+import { RubbishIcon } from "@/icons/RubbishIcon";
+import { SubmitIcon } from "@/icons/SubmitIcon";
+import { useCollab, useRevision } from "@/collab/room";
+import { addComment, readIssue, removeComment } from "@/collab/issue";
+import { getIdentity } from "@/collab/identity";
+import type { CommentItem } from "@/collab/types";
 
-function parseReferencedIssueIdsFromCommentMetadata(
-  metadata: CommentProps["comment"]["metadata"]
-): string[] {
-  const csv =
-    typeof metadata?.referencedIssueIds === "string"
-      ? metadata.referencedIssueIds
-      : "";
-  if (csv.trim().length === 0) {
-    return [];
-  }
-  return csv
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-}
+function relativeTime(timestamp: number) {
+  const diff = Date.now() - timestamp;
+  const minutes = Math.round(diff / 60000);
 
-function useUserIdPresence(userId: string) {
-  const isSelf = useSelf((self) => self.id === userId) ?? false;
-  const isOther =
-    useOthers((others) => others.some((other) => other.id === userId)) ?? false;
-  return isSelf || isOther;
-}
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
 
-function CommentAvatarWithPresence({ userId }: { userId: string }) {
-  const isPresent = useUserIdPresence(userId);
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
 
-  return (
-    <div className="relative isolate">
-      <Comment.Avatar userId={userId} />
-      {isPresent && (
-        <div className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-green-500 z-10 ring-2 ring-[var(--lb-dynamic-background)]" />
-      )}
-    </div>
-  );
-}
-
-function CommentWithPresence({
-  comment,
-  ...props
-}: ComponentPropsWithoutRef<typeof Comment>) {
-  return (
-    <Comment
-      {...props}
-      comment={comment}
-      avatar={<CommentAvatarWithPresence userId={comment.userId} />}
-    />
-  );
-}
-
-function ThreadCommentRenderer(
-  props: ComponentPropsWithoutRef<typeof Comment>
-) {
-  const rawFeedId = props.comment.metadata?.feedId;
-  const feedId = typeof rawFeedId === "string" ? rawFeedId : undefined;
-
-  if (feedId) {
-    return (
-      <AiComment
-        feedId={feedId}
-        commentProps={props as CommentProps}
-        avatar={<CommentAvatarWithPresence userId={props.comment.userId} />}
-      />
-    );
-  }
-
-  return <CommentWithPresence {...props} />;
+  return new Date(timestamp).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 export function Comments() {
-  return (
-    <>
-      <div className="font-medium">Comments</div>
-      <ClientSideSuspense
-        fallback={
-          <>
-            <CommentsFallback />
-          </>
-        }
-      >
-        <ThreadList />
-        <Composer className="border border-neutral-200 !my-4 rounded-lg overflow-hidden shadow-sm bg-white" />
-      </ClientSideSuspense>
-    </>
+  const { doc } = useCollab();
+  const revision = useRevision(doc);
+  const state = useMemo(() => readIssue(doc), [doc, revision]);
+  const identity = useMemo(() => getIdentity(), []);
+  const [body, setBody] = useState("");
+
+  const comments = state.comments.filter(
+    (comment) => !comment.parentId
   );
-}
 
-export function CommentsFallback() {
-  return (
-    <div className="bg-gray-100/80 animate-pulse h-[130px] rounded-lg my-6" />
-  );
-}
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = body.trim();
+    if (!doc || !trimmed) return;
 
-function ThreadList() {
-  const { threads } = useThreads();
+    addComment(doc, {
+      id: nanoid(10),
+      authorId: identity.id,
+      authorName: identity.name,
+      body: trimmed,
+      createdAt: Date.now(),
+    });
 
-  if (threads.length === 0) {
-    return null;
+    setBody("");
   }
 
   return (
-    <div className="">
-      {threads.map((thread) => (
-        <CustomThread key={thread.id} thread={thread} />
-      ))}
+    <div>
+      <div className="my-6 font-medium">Comments</div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="border border-neutral-200 has-[:focus]:border-neutral-400 rounded-lg overflow-hidden shadow-sm bg-white"
+      >
+        <textarea
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          placeholder="Write a comment…"
+          rows={3}
+          className="w-full px-3 py-2 text-sm outline-none resize-y min-h-[64px]"
+        />
+        <div className="flex justify-end px-2 py-1.5 border-t border-neutral-100">
+          <button
+            type="submit"
+            disabled={!body.trim()}
+            className="text-neutral-600 hover:text-neutral-900 disabled:opacity-40 transition-colors px-2 py-1"
+            title="Send comment"
+          >
+            <SubmitIcon className="w-4 h-4" />
+          </button>
+        </div>
+      </form>
+
+      <div className="mt-4 flex flex-col gap-4">
+        {comments
+          .slice()
+          .sort((a, b) => a.createdAt - b.createdAt)
+          .map((comment) => (
+            <CommentRow
+              key={comment.id}
+              comment={comment}
+              isOwn={comment.authorId === identity.id}
+              onRemove={() => doc && removeComment(doc, comment.id)}
+            />
+          ))}
+      </div>
     </div>
   );
 }
 
-function CustomThread({ thread }: { thread: ThreadData }) {
-  const [open, setOpen] = useState(!thread.resolved);
-  const room = useRoom();
-  const issueId = getIssueId(room.id);
-
-  if (!open) {
-    return (
-      <button
-        onClick={() => setOpen(true)}
-        className="border border-neutral-200 my-4 rounded-lg overflow-hidden shadow-sm bg-white w-full text-sm text-left flex items-center h-10 px-3"
-      >
-        <Icon.Check className="mr-1.5" /> Thread resolved
-      </button>
-    );
-  }
-
-  return (
-    <Thread
-      key={thread.id}
-      thread={thread}
-      className="border border-neutral-200 my-4 rounded-lg overflow-hidden shadow-sm bg-white"
-      onResolvedChange={(resolved) => {
-        if (resolved) {
-          setOpen(false);
-        }
-      }}
-      components={{ Comment: ThreadCommentRenderer }}
-      commentDropdownItems={({ children, comment }) => (
-        <>
-          <Comment.DropdownItem
-            onSelect={() => {
-              navigator.clipboard.writeText(
-                `${window.location.origin}/issue/${issueId}#${comment.id}`
-              );
-            }}
-            icon={<Icon.Copy className="m-[0.5px] mt-px mb-0" />}
-          >
-            Copy link
-          </Comment.DropdownItem>
-          {children}
-        </>
-      )}
-    />
-  );
-}
-
-function AiComment({
-  feedId,
-  commentProps,
-  avatar,
+function CommentRow({
+  comment,
+  isOwn,
+  onRemove,
 }: {
-  feedId: string;
-  commentProps: CommentProps;
-  avatar: ReactNode;
+  comment: CommentItem;
+  isOwn: boolean;
+  onRemove: () => void;
 }) {
-  const { messages } = useFeedMessages(feedId);
-  const lastMessage = messages?.[messages.length - 1];
-
-  if (!messages || !lastMessage) {
-    return (
-      <StreamingComment
-        commentProps={commentProps}
-        avatar={avatar}
-        title="Running…"
-        responsePart=""
-        response=""
-      />
-    );
-  }
-
-  if (lastMessage.data.stage === "status") {
-    return (
-      <StreamingComment
-        commentProps={commentProps}
-        avatar={avatar}
-        title={lastMessage.data.label}
-        responsePart=""
-        response=""
-      />
-    );
-  }
-
-  if (lastMessage.data.stage === "thinking") {
-    return (
-      <StreamingComment
-        commentProps={commentProps}
-        avatar={avatar}
-        title="Thinking…"
-        responsePart={lastMessage.data.responsePart}
-        response={lastMessage.data.response}
-      />
-    );
-  }
-
-  if (lastMessage.data.stage === "writing") {
-    return (
-      <StreamingComment
-        commentProps={commentProps}
-        avatar={avatar}
-        title="Writing…"
-        responsePart={lastMessage.data.responsePart}
-        response={lastMessage.data.response}
-      />
-    );
-  }
-
-  if (lastMessage.data.stage === "complete") {
-    const referencedIssueIds = parseReferencedIssueIdsFromCommentMetadata(
-      commentProps.comment.metadata
-    );
-
-    return (
-      <StreamedComment
-        commentProps={commentProps}
-        avatar={avatar}
-        reasoning={lastMessage.data.reasoning}
-        response={lastMessage.data.response}
-        thinkingTime={lastMessage.data.thinkingTime}
-        referencedIssueIds={referencedIssueIds}
-      />
-    );
-  }
+  const initials = (comment.authorName ?? comment.authorId).slice(0, 2);
 
   return (
-    <StreamingComment
-      commentProps={commentProps}
-      avatar={avatar}
-      title="Running…"
-      responsePart=""
-      response=""
-    />
-  );
-}
-
-function StreamingComment({
-  commentProps,
-  avatar,
-  title,
-  responsePart,
-  response,
-}: {
-  commentProps: CommentProps;
-  avatar: ReactNode;
-  title: string;
-  responsePart: string;
-  response: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const trimmedResponsePart = responsePart.trim();
-
-  return (
-    <Comment
-      {...commentProps}
-      avatar={avatar}
-      body={
-        <details open={open} onToggle={() => setOpen(!open)}>
-          <summary className="flex items-baseline cursor-pointer mb-1">
-            <span className="shrink-0 mr-1">
-              <AiBrainIcon />
-            </span>
-            <span className="lb-ai-chat-pending">{title}</span>
-            <span className="shrink-0 mx-1">
-              {open ? (
-                <AiCommentChevronIcon rotate />
-              ) : (
-                <AiCommentChevronIcon />
-              )}
-            </span>
-            <span className="lb-comment-body opacity-40 shrink grow text-sm truncate">
-              {trimmedResponsePart.length ? `…${trimmedResponsePart}` : ""}
-            </span>
-          </summary>
-          <div className="border border-gray-500/10 rounded-lg py-2.5 px-3 text-sm">
-            {response}
-          </div>
-        </details>
-      }
-    />
-  );
-}
-
-function StreamedComment({
-  commentProps,
-  avatar,
-  reasoning,
-  response,
-  thinkingTime,
-  referencedIssueIds,
-}: {
-  commentProps: CommentProps;
-  avatar: ReactNode;
-  reasoning: string;
-  response: string;
-  thinkingTime: number;
-  referencedIssueIds: string[];
-}) {
-  const [open, setOpen] = useState(false);
-
-  const showReferenced = referencedIssueIds.length > 0;
-
-  return (
-    <Comment
-      {...commentProps}
-      avatar={avatar}
-      body={
-        <>
-          <details open={open} onToggle={() => setOpen(!open)}>
-            <summary className="flex items-baseline cursor-pointer mb-1">
-              <span className="opacity-50 text-sm">
-                Thought for {Number(thinkingTime).toFixed(0)} seconds
-              </span>
-              <span className="shrink-0 mx-0.5 opacity-60">
-                {open ? (
-                  <AiCommentChevronIcon rotate size={14} />
-                ) : (
-                  <AiCommentChevronIcon size={14} />
-                )}
-              </span>
-            </summary>
-            <div className="lb-comment-body mb-3">
-              <div className="border border-gray-500/10 rounded-lg py-2.5 px-3 text-sm">
-                {reasoning}
-              </div>
-            </div>
-          </details>
-          {commentProps.comment.metadata.feedComplete ? (
-            <CommentPrimitive.Body
-              body={commentProps.comment.body}
-              components={{ Mention, Link }}
-            />
-          ) : (
-            <div className="whitespace-break-spaces">
-              <Markdown content={response} />
-            </div>
-          )}
-          {showReferenced ? (
-            <div className="mt-2 space-y-2">
-              {referencedIssueIds.map((issueId) => (
-                <ClientSideSuspense
-                  key={issueId}
-                  fallback={
-                    <div className="ml-1 flex items-start gap-1.5 pl-0.5">
-                      <IssueInlinePreviewLead />
-                      <span className="text-[13px] text-neutral-400">
-                        Loading issue…
-                      </span>
-                    </div>
-                  }
-                >
-                  <CreatedIssueInlineRef issueId={issueId} />
-                </ClientSideSuspense>
-              ))}
-            </div>
+    <div className="group flex gap-3">
+      <div className="w-7 h-7 shrink-0 rounded-full bg-neutral-200 text-[10px] font-semibold flex items-center justify-center text-neutral-600 uppercase">
+        {initials}
+      </div>
+      <div className="flex-grow min-w-0">
+        <div className="flex items-center gap-2 text-xs text-neutral-500">
+          <span className="font-semibold text-neutral-700">
+            {comment.authorName ?? comment.authorId}
+          </span>
+          <span>{relativeTime(comment.createdAt)}</span>
+          {isOwn ? (
+            <button
+              onClick={onRemove}
+              className="ml-auto text-neutral-400 hover:text-neutral-700 opacity-0 group-hover:opacity-100 transition-opacity"
+              title="Delete comment"
+            >
+              <RubbishIcon className="w-3.5 h-3.5" />
+            </button>
           ) : null}
-        </>
-      }
-    />
-  );
-}
-
-function IssueInlinePreviewLead({
-  progress,
-}: {
-  progress?: IssueProgressId | string;
-}) {
-  return (
-    <span className="inline-flex shrink-0 items-start gap-1 -mr-0.5">
-      <IssueThreadBranchIcon className="shrink-0 -mt-1 opacity-40" />
-      <IssueInlinePreviewProgressIcon progress={progress} />
-    </span>
-  );
-}
-
-function IssueInlinePreviewProgressIcon({
-  progress,
-}: {
-  progress?: IssueProgressId | string;
-}) {
-  const p = progress ?? "none";
-  if (p === "none") {
-    return <span className="h-4 w-4 rounded-full bg-neutral-400/20" />;
-  }
-  switch (p) {
-    case "todo":
-      return <ProgressTodoIcon className="h-4 w-4 shrink-0 text-neutral-500" />;
-    case "progress":
-      return (
-        <ProgressInProgressIcon className="h-4 w-4 shrink-0 text-yellow-500" />
-      );
-    case "review":
-      return (
-        <ProgressInReviewIcon className="h-4 w-4 shrink-0 text-emerald-500" />
-      );
-    case "done":
-      return <ProgressDoneIcon className="h-4 w-4 shrink-0 text-indigo-500" />;
-    default:
-      return null;
-  }
-}
-
-function CreatedIssueInlineRef({ issueId }: { issueId: string }) {
-  const roomId = getRoomId(issueId);
-  const { info, error, isLoading } = useRoomInfo(roomId);
-
-  if (isLoading) {
-    return (
-      <div className="ml-1 flex items-start gap-1.5 pl-0.5">
-        <IssueInlinePreviewLead />
-        <span className="text-[13px] text-neutral-400">Loading issue…</span>
+        </div>
+        <div className="text-sm whitespace-pre-wrap break-words mt-1 text-neutral-800">
+          {comment.body}
+        </div>
       </div>
-    );
-  }
-
-  if (error || !info) {
-    return (
-      <div className="ml-1 flex items-start gap-1.5 pl-0.5 text-[13px] text-neutral-400">
-        <IssueInlinePreviewLead />
-        <span>Could not load issue.</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="ml-1 flex items-start gap-1.5 pl-0.5">
-      <IssueInlinePreviewLead progress={info.metadata.progress} />
-      <NextLink
-        href={`/issue/${issueId}`}
-        className="min-w-0 flex-1 text-left text-[13px] leading-snug text-neutral-700 hover:text-neutral-950 hover:underline underline-offset-2"
-      >
-        <span className="text-neutral-800 font-medium">
-          {info.metadata.title}
-        </span>
-      </NextLink>
     </div>
   );
 }

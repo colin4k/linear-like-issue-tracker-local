@@ -1,4 +1,3 @@
-import { RoomData } from "@liveblocks/node";
 import { type ReactNode } from "react";
 import { PriorityHighIcon } from "@/icons/PriorityHighIcon";
 import { PriorityMediumIcon } from "@/icons/PriorityMediumIcon";
@@ -168,16 +167,6 @@ export const PROGRESS_STATES = [
   jsx: ReactNode;
 }[];
 
-const ROOM_PREFIX = "liveblocks:examples:nextjs-project-manager-";
-
-export function getRoomId(issueId: string) {
-  return `${ROOM_PREFIX}${issueId}`;
-}
-
-export function getIssueId(roomId: string) {
-  return roomId.split(ROOM_PREFIX)[1];
-}
-
 export type Metadata = {
   issueId: string;
   title: string;
@@ -187,4 +176,3 @@ export type Metadata = {
   labels: string[];
 };
 
-export type RoomWithMetadata = RoomData & { metadata: Metadata };
