@@ -15,6 +15,7 @@ export const ISSUE_PROGRESS_IDS = [
   "design-draft",
   "design-review-failed",
   "designed",
+  "progress",
   "coded",
   "code-review-failed",
   "reviewed",
@@ -170,6 +171,17 @@ export const PROGRESS_STATES = [
       <div className="flex gap-2 items-center">
         <ProgressInReviewIcon className="w-4 h-4 text-emerald-500" />
         Designed
+      </div>
+    ),
+  },
+  {
+    id: "progress",
+    text: "In Progress",
+    icon: <ProgressInProgressIcon className="w-4 h-4 text-blue-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressInProgressIcon className="w-4 h-4 text-blue-500" />
+        In Progress
       </div>
     ),
   },
