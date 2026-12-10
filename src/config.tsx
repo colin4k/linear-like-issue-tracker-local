@@ -12,8 +12,15 @@ import { ProgressDoneIcon } from "@/icons/ProgressDoneIcon";
 export const ISSUE_PROGRESS_IDS = [
   "none",
   "todo",
-  "progress",
-  "review",
+  "design-draft",
+  "design-review-failed",
+  "designed",
+  "coded",
+  "code-review-failed",
+  "reviewed",
+  "test-failed",
+  "tested",
+  "deploy-failed",
   "done",
 ] as const;
 
@@ -115,6 +122,7 @@ export const PROGRESS_STATES = [
   {
     id: "none",
     text: "No progress",
+    icon: <DashIcon className="w-4 h-4 text-neutral-600" />,
     jsx: (
       <div className="flex gap-2 items-center text-neutral-600">
         No progress
@@ -124,6 +132,7 @@ export const PROGRESS_STATES = [
   {
     id: "todo",
     text: "Todo",
+    icon: <ProgressTodoIcon className="w-4 h-4 text-neutral-500" />,
     jsx: (
       <div className="flex gap-2 items-center">
         <ProgressTodoIcon className="w-4 h-4 text-neutral-500" />
@@ -132,28 +141,108 @@ export const PROGRESS_STATES = [
     ),
   },
   {
-    id: "progress",
-    text: "In Progress",
+    id: "design-draft",
+    text: "Design Draft",
+    icon: <ProgressInProgressIcon className="w-4 h-4 text-yellow-500" />,
     jsx: (
       <div className="flex gap-2 items-center">
         <ProgressInProgressIcon className="w-4 h-4 text-yellow-500" />
-        In Progress
+        Design Draft
       </div>
     ),
   },
   {
-    id: "review",
-    text: "In Review",
+    id: "design-review-failed",
+    text: "Design Review Failed",
+    icon: <ProgressInReviewIcon className="w-4 h-4 text-red-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressInReviewIcon className="w-4 h-4 text-red-500" />
+        Design Review Failed
+      </div>
+    ),
+  },
+  {
+    id: "designed",
+    text: "Designed",
+    icon: <ProgressInReviewIcon className="w-4 h-4 text-emerald-500" />,
     jsx: (
       <div className="flex gap-2 items-center">
         <ProgressInReviewIcon className="w-4 h-4 text-emerald-500" />
-        In Review
+        Designed
+      </div>
+    ),
+  },
+  {
+    id: "coded",
+    text: "Coded",
+    icon: <ProgressInProgressIcon className="w-4 h-4 text-blue-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressInProgressIcon className="w-4 h-4 text-blue-500" />
+        Coded
+      </div>
+    ),
+  },
+  {
+    id: "code-review-failed",
+    text: "Code Review Failed",
+    icon: <ProgressInReviewIcon className="w-4 h-4 text-red-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressInReviewIcon className="w-4 h-4 text-red-500" />
+        Code Review Failed
+      </div>
+    ),
+  },
+  {
+    id: "reviewed",
+    text: "Reviewed",
+    icon: <ProgressInReviewIcon className="w-4 h-4 text-emerald-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressInReviewIcon className="w-4 h-4 text-emerald-500" />
+        Reviewed
+      </div>
+    ),
+  },
+  {
+    id: "test-failed",
+    text: "Test Failed",
+    icon: <ProgressInReviewIcon className="w-4 h-4 text-orange-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressInReviewIcon className="w-4 h-4 text-orange-500" />
+        Test Failed
+      </div>
+    ),
+  },
+  {
+    id: "tested",
+    text: "Tested",
+    icon: <ProgressDoneIcon className="w-4 h-4 text-teal-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressDoneIcon className="w-4 h-4 text-teal-500" />
+        Tested
+      </div>
+    ),
+  },
+  {
+    id: "deploy-failed",
+    text: "Deploy Failed",
+    icon: <ProgressInReviewIcon className="w-4 h-4 text-rose-500" />,
+    jsx: (
+      <div className="flex gap-2 items-center">
+        <ProgressInReviewIcon className="w-4 h-4 text-rose-500" />
+        Deploy Failed
       </div>
     ),
   },
   {
     id: "done",
     text: "Done",
+    icon: <ProgressDoneIcon className="w-4 h-4 text-indigo-500" />,
     jsx: (
       <div className="flex gap-2 items-center">
         <ProgressDoneIcon className="w-4 h-4 text-indigo-500" />
@@ -164,6 +253,7 @@ export const PROGRESS_STATES = [
 ] as const satisfies readonly {
   id: IssueProgressId;
   text: string;
+  icon: ReactNode;
   jsx: ReactNode;
 }[];
 

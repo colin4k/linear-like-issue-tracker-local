@@ -2,15 +2,10 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { LABELS, PRIORITY_STATES } from "@/config";
+import { LABELS, PRIORITY_STATES, PROGRESS_STATES } from "@/config";
 import type { IssueSummary as Summary } from "@/collab/types";
 import { useCollab, useRevision } from "@/collab/room";
 import { readSummaries } from "@/collab/issues";
-import { DashIcon } from "@/icons/DashIcon";
-import { ProgressInReviewIcon } from "@/icons/ProgressInReviewIcon";
-import { ProgressInProgressIcon } from "@/icons/ProgressInProgressIcon";
-import { ProgressTodoIcon } from "@/icons/ProgressTodoIcon";
-import { ProgressDoneIcon } from "@/icons/ProgressDoneIcon";
 
 export function IssuesList() {
   const { doc, synced } = useCollab();
@@ -18,11 +13,10 @@ export function IssuesList() {
 
   const issues = useMemo(() => readSummaries(doc), [doc, revision]);
 
-  const inReview = issues.filter((issue) => issue.progress === "review");
-  const inProgress = issues.filter((issue) => issue.progress === "progress");
-  const todo = issues.filter((issue) => issue.progress === "todo");
-  const none = issues.filter((issue) => issue.progress === "none");
-  const done = issues.filter((issue) => issue.progress === "done");
+  const groups = PROGRESS_STATES.map((state) => ({
+    state,
+    items: issues.filter((issue) => issue.progress === state.id),
+  }));
 
   return (
     <div className="h-full overflow-y-auto">
@@ -39,11 +33,9 @@ export function IssuesList() {
         </div>
       ) : null}
 
-      <Group title="In Review" icon={<ProgressInReviewIcon className="w-4 h-4 text-emerald-500" />} issues={inReview} />
-      <Group title="In Progress" icon={<ProgressInProgressIcon className="w-4 h-4 text-yellow-500" />} issues={inProgress} />
-      <Group title="Todo" icon={<ProgressTodoIcon className="w-4 h-4 text-neutral-500" />} issues={todo} />
-      <Group title="None" icon={<DashIcon className="w-4 h-4 text-neutral-500" />} issues={none} />
-      <Group title="Done" icon={<ProgressDoneIcon className="w-4 h-4 text-indigo-500" />} issues={done} />
+      {groups.map(({ state, items }) => (
+        <Group key={state.id} title={state.text} icon={state.icon} issues={items} />
+      ))}
     </div>
   );
 }
