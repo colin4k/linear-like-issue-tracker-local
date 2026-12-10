@@ -7,8 +7,6 @@ import { getIssueRoomName } from "@/collab/issues";
 import { addComment, readIssue } from "@/collab/issue";
 import type { CommentItem } from "@/collab/types";
 
-export const runtime = "nodejs";
-
 const ISSUE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 type CommentBody = {

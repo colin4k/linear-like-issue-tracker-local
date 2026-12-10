@@ -8,8 +8,6 @@ import { getIssueRoomName } from "@/collab/issues";
 import { readIssue, setProperty, setTitle } from "@/collab/issue";
 import type { IssueLabelId, IssuePriorityId, IssueProgressId } from "@/config";
 
-export const runtime = "nodejs";
-
 const PROGRESS = new Set<string>(ISSUE_PROGRESS_IDS);
 const PRIORITY = new Set(["none", "urgent", "high", "medium", "low"]);
 const LABELS = new Set(["feature", "bug", "engineering", "design", "product"]);
