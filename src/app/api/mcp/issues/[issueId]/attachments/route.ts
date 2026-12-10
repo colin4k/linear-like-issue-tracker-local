@@ -51,8 +51,9 @@ export async function POST(
 
   // Reject oversized payloads before parsing them (json() buffers the body).
   const declared = Number(request.headers.get("content-length") ?? "0");
-  // Coarse anti-DoS screen: JSON escaping can inflate UTF-8 text ~2-3x, so the
-  // real 2 MB check runs on the decoded string below.
+  // Fast-fail screen only (a chunked request without Content-Length bypasses
+  // it): JSON escaping can inflate UTF-8 text ~2-3x, and the real 2 MB check
+  // runs on the decoded string below.
   if (Number.isFinite(declared) && declared > MAX_CONTENT * 6) {
     return bad("Request body is larger than 12 MB", 413);
   }

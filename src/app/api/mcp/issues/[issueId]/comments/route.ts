@@ -56,6 +56,7 @@ export async function POST(
     return NextResponse.json({ error: "Invalid issueId" }, { status: 400 });
   }
 
+  // Fast-fail only: a chunked request without Content-Length bypasses this.
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_COMMENT * 6 + 1024) {
     return NextResponse.json({ error: "Request body is too large" }, { status: 413 });

@@ -58,12 +58,31 @@ function rootType(doc: Y.Doc): RootType {
 
 export type DescriptionLayout = "lexical" | "legacy" | "unsupported";
 
+/**
+ * A room that has never been resolved in this process only exposes an
+ * AbstractType placeholder, and `doc.get("root", Y.XmlText)` would silently
+ * convert it — so legacy detection has to peek at the first struct instead.
+ */
+function placeholderLayout(doc: Y.Doc): DescriptionLayout {
+  const holder = doc.share.get("root") as
+    | { _start?: { content?: unknown } | null }
+    | undefined;
+  const content = holder?._start?.content;
+  if (content && (content as { constructor?: { name?: string } })?.constructor?.name === "ContentType") {
+    const type = (content as { type?: unknown }).type;
+    if (type instanceof Y.XmlElement) return "legacy";
+  }
+  // ContentString / ContentEmbed / unknown: the Lexical layout.
+  return "lexical";
+}
+
 /** Layout of the stored body; callers can refuse writes to legacy rooms. */
 export function getDescriptionLayout(doc: Y.Doc): DescriptionLayout {
-  const root = rootType(doc);
-  if (root instanceof Y.XmlText) return "lexical";
-  if (root instanceof Y.XmlFragment) return "legacy";
-  return "unsupported";
+  const existing = doc.share.get("root");
+  if (existing instanceof Y.XmlText) return "lexical";
+  if (existing instanceof Y.XmlFragment) return "legacy";
+  if (existing) return placeholderLayout(doc);
+  return "lexical";
 }
 
 /** Plain-text rendering: blocks joined by blank lines. */
