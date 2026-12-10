@@ -5,7 +5,7 @@ import { assertMcpToken } from "@/lib/server/mcp-auth";
 import { readDescriptionText, writeDescriptionText } from "@/lib/server/description";
 import { syncIssueSummary } from "@/lib/server/summary-sync";
 import { MAX_DESCRIPTION, MAX_TITLE, sanitizeLinks } from "@/lib/server/validate";
-import { deleteIssueFromIndex, getIssueRoomName } from "@/collab/issues";
+import { INDEX_ROOM, deleteIssueFromIndex, getIssueRoomName } from "@/collab/issues";
 import { readIssue, setProperty, setTitle } from "@/collab/issue";
 import type { IssueLabelId, IssuePriorityId, IssueProgressId } from "@/config";
 
@@ -105,10 +105,14 @@ export async function PATCH(
     if (next.length > MAX_TITLE) return bad(`title is longer than ${MAX_TITLE} characters`);
     body.title = next;
   }
-  if (body.description !== undefined && String(body.description).length > MAX_DESCRIPTION) {
-    return bad(`description is longer than ${MAX_DESCRIPTION} characters; attach long content instead`);
+  if (body.description !== undefined) {
+    if (typeof body.description !== "string") return bad("description must be a string");
+    if (body.description.length > MAX_DESCRIPTION) {
+      return bad(`description is longer than ${MAX_DESCRIPTION} characters; attach long content instead`);
+    }
   }
 
+  if (body.links === null) return bad("links must be an array of absolute http(s) URLs");
   const links = body.links !== undefined ? sanitizeLinks(body.links) : undefined;
   if (links === null) return bad("links must be absolute http(s) URLs");
 
@@ -185,16 +189,23 @@ export async function DELETE(
   if (!ISSUE_ID.test(issueId)) return bad("Invalid issueId");
 
   const room = getIssueRoomName(issueId);
-  const deleted = await withCollabDoc(room, (doc) => {
-    const state = readIssue(doc);
-    if (!state.exists || state.deleted) return false;
-    doc.getMap("meta").set("deleted", true);
-    return true;
-  });
+  try {
+    const result = await withCollabDoc(room, (doc) => {
+      const state = readIssue(doc);
+      if (!state.exists) return "missing" as const;
+      if (state.deleted) return "deleted" as const;
+      doc.getMap("meta").set("deleted", true);
+      return "deleted" as const;
+    });
 
-  if (!deleted) return bad("Issue not found", 404);
+    if (result === "missing") return bad("Issue not found", 404);
 
-  await withCollabDoc("index", (doc) => deleteIssueFromIndex(doc, issueId));
-
-  return NextResponse.json({ ok: true, issueId });
+    // Stopping here would leave a soft-deleted issue in the index forever,
+    // so a failed index sync is reported instead of being swallowed.
+    await withCollabDoc(INDEX_ROOM, (doc) => deleteIssueFromIndex(doc, issueId));
+    return NextResponse.json({ ok: true, issueId });
+  } catch (error) {
+    console.error("delete issue failed", error);
+    return bad("Could not reach the collaboration server", 502);
+  }
 }

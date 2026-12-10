@@ -5,12 +5,15 @@ import { nanoid } from "nanoid";
 import { withCollabDoc } from "@/lib/server/collab";
 import { assertMcpToken } from "@/lib/server/mcp-auth";
 import { syncIssueSummary } from "@/lib/server/summary-sync";
+import { UPLOAD_ROOT } from "@/app/api/upload/route";
 import { getIssueRoomName } from "@/collab/issues";
 import { addAttachment, readIssue } from "@/collab/issue";
 import type { Attachment } from "@/collab/types";
 
 const ISSUE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_CONTENT = 2 * 1024 * 1024; // 2 MB of UTF-8 text
+const MAX_NAME = 240;
+const MAX_UPLOADER = 64;
 const ALLOWED = new Map<string, string>([
   [".md", "text/markdown"],
   [".markdown", "text/markdown"],
@@ -18,9 +21,6 @@ const ALLOWED = new Map<string, string>([
   [".json", "application/json"],
   [".csv", "text/csv"],
 ]);
-
-const UPLOAD_ROOT =
-  process.env.UPLOAD_DIR || path.join(process.cwd(), "data", "uploads");
 
 type AttachmentBody = {
   name?: string;
@@ -49,6 +49,12 @@ export async function POST(
   const { issueId } = await context.params;
   if (!ISSUE_ID.test(issueId)) return bad("Invalid issueId");
 
+  // Reject oversized payloads before parsing them (json() buffers the body).
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > MAX_CONTENT * 2) {
+    return bad("Request body is larger than 4 MB", 413);
+  }
+
   let body: AttachmentBody;
   try {
     body = (await request.json()) as AttachmentBody;
@@ -56,51 +62,63 @@ export async function POST(
     return bad("Invalid JSON body");
   }
 
-  const name = path.basename(String(body.name ?? "").trim());
-  const content = typeof body.content === "string" ? body.content : "";
+  const rawName = String(body.name ?? "").trim();
+  if (!rawName) return bad("name is required");
+  if (rawName.length > MAX_NAME) return bad("name is longer than 240 characters");
+  const name = path.basename(rawName).replace(/[\u0000-\u001f\u007f]/g, "");
   if (!name) return bad("name is required");
+
+  const content = typeof body.content === "string" ? body.content : "";
   if (!content) return bad("content is required");
-  if (Buffer.byteLength(content, "utf8") > MAX_CONTENT) {
-    return bad("content is larger than 2 MB", 413);
-  }
+
+  const size = Buffer.byteLength(content, "utf8");
+  if (size > MAX_CONTENT) return bad("content is larger than 2 MB", 413);
 
   const ext = path.extname(name).toLowerCase();
-  const mime = ALLOWED.get(ext) ?? "text/markdown";
-  if (!ALLOWED.has(ext)) {
+  const mime = ALLOWED.get(ext);
+  if (!mime) {
     return bad(`Unsupported file type: ${ext || "(none)"}`, 415);
   }
+
+  const uploadedBy = String(body.uploadedBy ?? "__AI_AGENT").slice(0, MAX_UPLOADER);
 
   const id = nanoid(12);
   const storedName = `${id}${ext}`;
   const dir = path.join(UPLOAD_ROOT, issueId);
   const filePath = path.join(dir, storedName);
 
-  await mkdir(dir, { recursive: true });
-  await writeFile(filePath, content, "utf8");
-
   const attachment: Attachment = {
     id,
     name,
-    size: Buffer.byteLength(content, "utf8"),
+    size,
     mime,
     url: `/api/files/${issueId}/${storedName}`,
     uploadedAt: Date.now(),
-    uploadedBy: String(body.uploadedBy ?? "__AI_AGENT"),
+    uploadedBy,
   };
 
-  const created = await withCollabDoc(getIssueRoomName(issueId), (doc) => {
-    const state = readIssue(doc);
-    if (!state.exists || state.deleted) return false;
-    addAttachment(doc, attachment);
-    return true;
-  });
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(filePath, content, "utf8");
 
-  if (!created) {
+    const created = await withCollabDoc(getIssueRoomName(issueId), (doc) => {
+      const state = readIssue(doc);
+      if (!state.exists || state.deleted) return false;
+      addAttachment(doc, attachment);
+      return true;
+    });
+
+    if (!created) {
+      await unlink(filePath).catch(() => {});
+      return bad("Issue not found", 404);
+    }
+
+    await syncIssueSummary(issueId);
+    return NextResponse.json({ attachment, url: attachment.url }, { status: 201 });
+  } catch (error) {
+    // Any non-201 path must not leave an orphan file behind.
     await unlink(filePath).catch(() => {});
-    return bad("Issue not found", 404);
+    console.error("attachments: failed to create attachment", error);
+    return bad("Could not store the attachment", 502);
   }
-
-  await syncIssueSummary(issueId);
-
-  return NextResponse.json({ attachment, url: attachment.url }, { status: 201 });
 }

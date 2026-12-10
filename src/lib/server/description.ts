@@ -18,6 +18,8 @@ function deltaText(node: Y.XmlText): string {
       out += op.insert;
     } else if (op.insert instanceof Y.Map) {
       if (op.insert.get("__type") === "linebreak") out += "\n";
+    } else if (op.insert instanceof Y.XmlElement) {
+      out += legacyText(op.insert);
     }
   }
   return out;
@@ -35,13 +37,17 @@ function legacyText(node: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
 
 type RootType = Y.XmlText | Y.XmlFragment;
 
-/** `doc.get(name)` alone returns an untyped placeholder; ask for a concrete type. */
+/** `doc.get("root")` alone returns an untyped placeholder; ask for a concrete type. */
 function rootType(doc: Y.Doc): RootType {
-  try {
-    return doc.get("root", Y.XmlText) as Y.XmlText;
-  } catch {
-    return doc.get("root", Y.XmlFragment) as Y.XmlFragment;
+  const existing = doc.share.get("root");
+  if (existing instanceof Y.XmlText) return existing;
+  if (existing instanceof Y.XmlFragment) return existing;
+  if (existing) {
+    throw new Error(
+      `Unsupported description root type: ${existing.constructor.name}`
+    );
   }
+  return doc.get("root", Y.XmlText) as Y.XmlText;
 }
 
 /** Plain-text rendering: blocks joined by blank lines. */
@@ -111,21 +117,28 @@ export function writeDescriptionText(doc: Y.Doc, text: string) {
   const blocks = splitBlocks(text);
   const root = rootType(doc);
 
-  doc.transact(() => {
-    if (root instanceof Y.XmlText) {
-      root.delete(0, root.length);
-      blocks.forEach((block, index) =>
-        (root as unknown as { insertEmbed(i: number, content: unknown): void }).insertEmbed(
-          index,
-          lexicalParagraph(block)
-        )
-      );
-      return;
-    }
+  if (root instanceof Y.XmlFragment) {
+    // Legacy layout: @lexical/yjs binds `root` as XmlText and throws when the
+    // shared type already exists with a different constructor, so migrate the
+    // room once instead of keeping two incompatible layouts alive.
+    migrateLegacyRoot(doc);
+    return writeDescriptionText(doc, text);
+  }
 
-    if (root instanceof Y.XmlFragment) {
-      root.delete(0, root.length);
-      blocks.forEach((block, index) => root.insert(index, [legacyParagraph(block)]));
-    }
+  doc.transact(() => {
+    root.delete(0, root.length);
+    blocks.forEach((block, index) =>
+      (root as unknown as { insertEmbed(i: number, content: unknown): void }).insertEmbed(
+        index,
+        lexicalParagraph(block)
+      )
+    );
+  });
+}
+
+/** Drops a legacy XmlFragment root so the next get() creates a Y.XmlText. */
+function migrateLegacyRoot(doc: Y.Doc) {
+  doc.transact(() => {
+    doc.share.delete("root");
   });
 }

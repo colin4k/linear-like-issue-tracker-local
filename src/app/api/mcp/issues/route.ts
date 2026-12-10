@@ -96,8 +96,11 @@ export async function POST(request: NextRequest) {
   const title = String(body.title ?? "").trim();
   if (!title) return bad("title is required");
   if (title.length > MAX_TITLE) return bad(`title is longer than ${MAX_TITLE} characters`);
-  if (typeof body.description === "string" && body.description.length > MAX_DESCRIPTION) {
-    return bad(`description is longer than ${MAX_DESCRIPTION} characters; attach long content instead`);
+  if (body.description !== undefined) {
+    if (typeof body.description !== "string") return bad("description must be a string");
+    if (body.description.length > MAX_DESCRIPTION) {
+      return bad(`description is longer than ${MAX_DESCRIPTION} characters; attach long content instead`);
+    }
   }
 
   const links = sanitizeLinks(body.links);
@@ -126,7 +129,7 @@ export async function POST(request: NextRequest) {
         labels: (body.labels ?? []) as IssueLabelId[],
       });
 
-      if (body.description) {
+      if (body.description !== undefined) {
         writeDescriptionText(doc, body.description);
       }
 
