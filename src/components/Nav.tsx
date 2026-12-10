@@ -5,6 +5,7 @@ import classNames from "classnames";
 import { usePathname, useRouter } from "next/navigation";
 import { CreateIcon } from "@/icons/CreateIcon";
 import { MyIssuesIcon } from "@/icons/MyIssuesIcon";
+import { InboxIcon } from "@/icons/InboxIcon";
 import { useEffect, useState } from "react";
 import { Loading } from "@/components/Loading";
 import { getIdentity } from "@/collab/identity";
@@ -71,6 +72,20 @@ export function Nav() {
           <span className="flex items-center gap-2">
             <MyIssuesIcon className="w-4 h-4" />
             Issues
+          </span>
+        </div>
+      </Link>
+
+      <Link href="/inbox">
+        <div
+          className={classNames(
+            "flex items-center justify-between gap-2 w-full text-sm text-neutral-700 font-semibold p-2 rounded text-left hover:bg-neutral-200",
+            { "bg-neutral-200": pathname === "/inbox" }
+          )}
+        >
+          <span className="flex items-center gap-2">
+            <InboxIcon className="w-4 h-4" />
+            Inbox
           </span>
         </div>
       </Link>

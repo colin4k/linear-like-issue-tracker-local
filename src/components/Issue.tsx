@@ -27,6 +27,8 @@ export function Issue({ issueId }: { issueId: string }) {
     state.assignedTo,
     state.labels.join(","),
     state.attachments.length,
+    state.comments.length,
+    state.comments[state.comments.length - 1]?.body ?? "",
   ].join("|");
 
   useEffect(() => {

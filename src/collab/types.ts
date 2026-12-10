@@ -25,6 +25,11 @@ export type IssueSummary = {
   createdAt: number;
   updatedAt: number;
   attachmentCount: number;
+  commentsCount: number;
+  lastCommentAuthor?: string;
+  lastCommentAuthorName?: string;
+  lastCommentBody?: string;
+  lastCommentAt?: number;
 };
 
 export type CommentItem = {
@@ -55,4 +60,5 @@ export const DEFAULT_SUMMARY: Omit<
   assignedTo: "none",
   labels: [],
   attachmentCount: 0,
+  commentsCount: 0,
 };

@@ -42,6 +42,14 @@ export function readSummaries(doc: Y.Doc | null): IssueSummary[] {
       createdAt: get("createdAt", Date.now()),
       updatedAt: get("updatedAt", Date.now()),
       attachmentCount: get("attachmentCount", 0),
+      commentsCount: get("commentsCount", 0),
+      lastCommentAuthor: get<string | undefined>("lastCommentAuthor", undefined),
+      lastCommentAuthorName: get<string | undefined>(
+        "lastCommentAuthorName",
+        undefined
+      ),
+      lastCommentBody: get<string | undefined>("lastCommentBody", undefined),
+      lastCommentAt: get<number | undefined>("lastCommentAt", undefined),
     });
   });
 
@@ -67,6 +75,19 @@ export function ensureIssueEntry(
     entry.set("createdAt", patch.createdAt ?? Date.now());
     entry.set("updatedAt", patch.updatedAt ?? Date.now());
     entry.set("attachmentCount", patch.attachmentCount ?? 0);
+    entry.set("commentsCount", patch.commentsCount ?? 0);
+    if (patch.lastCommentAuthor !== undefined) {
+      entry.set("lastCommentAuthor", patch.lastCommentAuthor);
+    }
+    if (patch.lastCommentAuthorName !== undefined) {
+      entry.set("lastCommentAuthorName", patch.lastCommentAuthorName);
+    }
+    if (patch.lastCommentBody !== undefined) {
+      entry.set("lastCommentBody", patch.lastCommentBody);
+    }
+    if (patch.lastCommentAt !== undefined) {
+      entry.set("lastCommentAt", patch.lastCommentAt);
+    }
   });
 }
 
@@ -83,6 +104,7 @@ export function updateSummary(
       map.set(issueId, entry);
     }
     for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) continue;
       entry.set(key, value);
     }
     entry.set("updatedAt", Date.now());
