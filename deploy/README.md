@@ -15,7 +15,7 @@
 - 依赖：`@hocuspocus/server`、`@hocuspocus/extension-sqlite`、`jose`
 - 鉴权：客户端用同一个 secret 签 HS256 JWT（12h），`onAuthenticate` 校验 `/issue/<id>` 或 `/`（索引房间）
 - 持久化：SQLite 扩展，房间名即表主键
-- 健康检查：`curl http://127.0.0.1:1234/health` → `{"status":"ok"}`
+- 健康检查：`curl http://127.0.0.1:1234/` 返回 `Welcome to Hocuspocus!`
 
 systemd 用户服务 `llt-collab.service`：
 
@@ -89,3 +89,17 @@ location /ws/ { proxy_pass http://127.0.0.1:1234/; proxy_http_version 1.1; proxy
 ```
 
 或者直接让浏览器连 `ws://<host>:1234`（本例即是），无需代理。
+
+## 功能说明
+
+- **Issue**：标题、正文（Lexical + Yjs 协同）、Properties（progress/priority/assignedTo）、Labels、Links、Comments、Attachments
+- **索引房间**：房间名 `index`，存所有 issue 的摘要（标题、属性、标签、评论数、最后评论），侧边栏与 Inbox 都读它
+- **Inbox**：读索引里的最后评论动态，`lastCommentAuthor` 不是自己就算通知；已读状态存在浏览器 localStorage（`llt:inbox:seen`）
+- **附件**：`/api/upload` 落盘到 `UPLOAD_DIR`，元数据写进 issue 文档的 Y.Array；`/api/files/<issueId>/<file>` 读取，图片内联、其它 `?download=1` 下载、markdown 走前端渲染预览
+
+### 摘要同步
+
+评论、标签这类变化不进索引房间，靠两条路汇合：
+
+1. 前端在 issue 页面把依赖项变化 debounce 后 `POST /api/issues/summary {issueId}`，服务端读该 issue 房间再写 index；
+2. `/inbox` 加载时 `POST /api/issues/reindex` 做一次全量回填，兜住漏掉的更新。
