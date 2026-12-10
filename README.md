@@ -133,3 +133,41 @@ on CodeSandbox, create the `LIVEBLOCKS_SECRET_KEY` environment variable as a
 [secret](https://codesandbox.io/docs/secrets).
 
 </details>
+
+---
+
+## MCP REST API（/api/mcp）
+
+给 `llt-issue-tracker-mcp` 等 MCP 服务调用的 HTTP 接口。所有请求需 `Authorization: Bearer $MCP_API_TOKEN`（未配置时返回 503，不匹配返回 401）。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/mcp/statuses` | 状态枚举、优先级、标签与各状态消费者 |
+| GET | `/api/mcp/issues` | 列表，支持 `progress` / `priority` / `assignedTo` / `label` / `search` / `limit` |
+| POST | `/api/mcp/issues` | 建单 `{title, description?, progress?, priority?, assignedTo?, labels?, links?}` |
+| GET | `/api/mcp/issues/{issueId}` | 详情（`description` 从 Lexical 文档读回纯文本） |
+| PATCH | `/api/mcp/issues/{issueId}` | 只改传入字段（状态/负责人/标签/链接/正文） |
+| DELETE | `/api/mcp/issues/{issueId}` | 删除（软删 `meta.deleted` 并清索引） |
+| GET | `/api/mcp/issues/{issueId}/comments` | 评论列表 |
+| POST | `/api/mcp/issues/{issueId}/comments` | 发评论 `{body, userId?, parentId?}` |
+| POST | `/api/mcp/issues/{issueId}/attachments` | 传文本附件 `{name, content, uploadedBy?}`，`.md/.markdown/.txt/.json/.csv`，≤2 MB |
+
+状态：`none / todo / design-draft / design-review-failed / designed / coded / code-review-failed / reviewed / test-failed / tested / deploy-failed / done`。
+
+`description` 与会话内编辑器共享同一个 Yjs 文档：新房间按 Lexical 结构写（root 为 `Y.XmlText`、段落 `Y.XmlText{__type:'paragraph'}`、文字 `Y.Map{__type:'text'}`），旧房间按 `Y.XmlFragment` 写。
+
+### 部署（systemd）
+
+```bash
+# 打包源码（不含 node_modules/.next/data/uploads）
+tar -czf /tmp/llt-web.tar.gz --exclude=node_modules --exclude=.next --exclude=data --exclude=uploads -C ~/workspace/llt-local .
+scp /tmp/llt-web.tar.gz amd:/tmp/
+ssh amd 'tar -xzf /tmp/llt-web.tar.gz -C ~/apps/llt-web'
+ssh amd 'bash ~/apps/llt-web/deploy.sh'
+```
+
+`deploy.sh` 会 `npm install`、`next build`、`systemctl --user restart llt-web`。服务器上的 `.env.local` 保存 `MCP_API_TOKEN`、`COLLAB_URL`、`AUTH_SECRET`、`UPLOAD_DIR`。
+
+### 附件上传目录
+
+`UPLOAD_DIR`（默认 `./uploads`）按 `issueId/nanoid.ext` 存放；生产环境指向 `~/apps/llt-web/uploads`，由 nginx 以 `/uploads` 路径静态提供。
