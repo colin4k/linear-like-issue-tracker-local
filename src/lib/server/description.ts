@@ -40,21 +40,30 @@ type RootType = Y.XmlText | Y.XmlFragment;
 /** `doc.get("root")` alone returns an untyped placeholder; ask for a concrete type. */
 function rootType(doc: Y.Doc): RootType {
   const existing = doc.share.get("root");
-  if (existing instanceof Y.XmlText) return existing;
-  if (existing instanceof Y.XmlFragment) return existing;
-  // A remote document only materialises an AbstractType placeholder until a
-  // concrete type is requested, so ask for one instead of rejecting it.
-  if (existing && !(existing instanceof Y.AbstractType)) {
-    const name = String(
-      (existing as { constructor?: { name?: string } }).constructor?.name ?? "unknown"
-    );
-    throw new Error(`Unsupported description root type: ${name}`);
+  if (existing instanceof Y.XmlText || existing instanceof Y.XmlFragment) {
+    return existing;
   }
-  try {
-    return doc.get("root", Y.XmlText) as Y.XmlText;
-  } catch {
-    return doc.get("root", Y.XmlFragment) as Y.XmlFragment;
+  // A freshly loaded room only reports a placeholder; doc.get resolves it to
+  // the concrete shared type.
+  const created = doc.get("root", Y.XmlText) as unknown;
+  if (created instanceof Y.XmlText || created instanceof Y.XmlFragment) {
+    return created;
   }
+  const name = String(
+    (created as { constructor?: { name?: string } } | undefined)?.constructor
+      ?.name ?? "unknown"
+  );
+  throw new Error(`Unsupported description root type: ${name}`);
+}
+
+export type DescriptionLayout = "lexical" | "legacy" | "unsupported";
+
+/** Layout of the stored body; callers can refuse writes to legacy rooms. */
+export function getDescriptionLayout(doc: Y.Doc): DescriptionLayout {
+  const root = rootType(doc);
+  if (root instanceof Y.XmlText) return "lexical";
+  if (root instanceof Y.XmlFragment) return "legacy";
+  return "unsupported";
 }
 
 /** Plain-text rendering: blocks joined by blank lines. */

@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { ISSUE_PROGRESS_IDS } from "@/config";
 import { withCollabDoc } from "@/lib/server/collab";
 import { assertMcpToken } from "@/lib/server/mcp-auth";
-import { readDescriptionText, writeDescriptionText } from "@/lib/server/description";
+import {
+  getDescriptionLayout,
+  readDescriptionText,
+  writeDescriptionText,
+} from "@/lib/server/description";
 import { syncIssueSummary } from "@/lib/server/summary-sync";
 import { MAX_DESCRIPTION, MAX_TITLE, sanitizeLinks } from "@/lib/server/validate";
 import { INDEX_ROOM, deleteIssueFromIndex, getIssueRoomName } from "@/collab/issues";
@@ -118,6 +122,11 @@ export async function PATCH(
 
   try {
     const updated = await withCollabDoc(getIssueRoomName(issueId), (doc) => {
+      if (body.description !== undefined) {
+        const layout = getDescriptionLayout(doc);
+        if (layout !== "lexical") return { layoutError: layout } as const;
+      }
+
       const current = readIssue(doc);
       if (!current.exists || current.deleted) return null;
 
@@ -153,6 +162,17 @@ export async function PATCH(
       return readIssue(doc);
     });
 
+    if (updated && "layoutError" in updated) {
+      return NextResponse.json(
+        {
+          error:
+            updated.layoutError === "legacy"
+              ? "Issue body uses the legacy layout and cannot be rewritten"
+              : "Unsupported issue body layout",
+        },
+        { status: 409 }
+      );
+    }
     if (!updated) {
       return NextResponse.json({ error: "Issue not found" }, { status: 404 });
     }

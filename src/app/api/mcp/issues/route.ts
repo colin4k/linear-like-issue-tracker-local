@@ -103,6 +103,9 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  if (body.links === null) {
+    return bad("links must be an array of absolute http(s) URLs");
+  }
   const links = sanitizeLinks(body.links);
   if (links === null) return bad("links must be absolute http(s) URLs");
 

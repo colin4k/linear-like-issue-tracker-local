@@ -56,6 +56,11 @@ export async function POST(
     return NextResponse.json({ error: "Invalid issueId" }, { status: 400 });
   }
 
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > MAX_COMMENT * 6 + 1024) {
+    return NextResponse.json({ error: "Request body is too large" }, { status: 413 });
+  }
+
   let data: CommentBody;
   try {
     data = (await request.json()) as CommentBody;

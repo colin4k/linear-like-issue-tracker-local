@@ -117,9 +117,14 @@ export async function POST(
     }
     committed = true;
 
-    // The attachment is already in the issue document; a failing index sync
-    // must not delete the file (that would leave a dangling attachment).
-    await syncIssueSummary(issueId);
+    // The attachment is already in the issue document. A failing index sync
+    // must neither delete the file nor fail the request (a retry would insert
+    // a second attachment), so log it and still answer 201.
+    try {
+      await syncIssueSummary(issueId);
+    } catch (error) {
+      console.error("attachments: index sync failed", error);
+    }
     return NextResponse.json({ attachment, url: attachment.url }, { status: 201 });
   } catch (error) {
     if (!committed) await unlink(filePath).catch(() => {});
