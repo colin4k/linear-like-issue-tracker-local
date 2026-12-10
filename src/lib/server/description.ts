@@ -7,8 +7,8 @@ import * as Y from "yjs";
  * with a Y.Map `{ __type: "text" }` embed followed by the plain string.
  *
  * Rooms created by the first version of this bridge used a Y.XmlFragment with
- * XmlElement paragraphs instead. Both shapes are readable; new writes use the
- * Lexical layout, and legacy rooms keep receiving the legacy layout.
+ * XmlElement paragraphs instead. Those remain readable but cannot be rewritten:
+ * @lexical/yjs refuses to bind an XmlFragment under `root`.
  */
 
 function deltaText(node: Y.XmlText): string {
@@ -109,27 +109,17 @@ function lexicalParagraph(text: string): Y.XmlText {
   return paragraph;
 }
 
-function legacyParagraph(text: string): Y.XmlElement {
-  const paragraph = new Y.XmlElement("paragraph");
-  paragraph.insert(0, [new Y.XmlText(text)]);
-  return paragraph;
-}
-
 /**
- * Replaces the whole body with plain paragraphs. New rooms get the Lexical
- * layout; rooms created by the legacy writer keep the XmlFragment layout so
- * the two never mix inside one document.
+ * Replaces the whole body with plain paragraphs in the Lexical layout.
+ * Legacy XmlFragment rooms are read-only: rewriting them would either corrupt
+ * the shared type or leave @lexical/yjs unable to bind, so refuse instead.
  */
 export function writeDescriptionText(doc: Y.Doc, text: string) {
   const blocks = splitBlocks(text);
   const root = rootType(doc);
 
-  if (root instanceof Y.XmlFragment) {
-    // Legacy layout: @lexical/yjs binds `root` as XmlText and throws when the
-    // shared type already exists with a different constructor, so migrate the
-    // room once instead of keeping two incompatible layouts alive.
-    migrateLegacyRoot(doc);
-    return writeDescriptionText(doc, text);
+  if (!(root instanceof Y.XmlText)) {
+    throw new Error("Issue body uses the legacy layout and cannot be rewritten");
   }
 
   doc.transact(() => {
@@ -140,12 +130,5 @@ export function writeDescriptionText(doc: Y.Doc, text: string) {
         lexicalParagraph(block)
       )
     );
-  });
-}
-
-/** Drops a legacy XmlFragment root so the next get() creates a Y.XmlText. */
-function migrateLegacyRoot(doc: Y.Doc) {
-  doc.transact(() => {
-    doc.share.delete("root");
   });
 }

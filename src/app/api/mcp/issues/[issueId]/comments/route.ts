@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { withCollabDoc } from "@/lib/server/collab";
 import { assertMcpToken } from "@/lib/server/mcp-auth";
 import { syncIssueSummary } from "@/lib/server/summary-sync";
+import { MAX_COMMENT } from "@/lib/server/validate";
 import { getIssueRoomName } from "@/collab/issues";
 import { addComment, readIssue } from "@/collab/issue";
 import type { CommentItem } from "@/collab/types";
@@ -65,6 +66,12 @@ export async function POST(
   const body = String(data.body ?? "").trim();
   if (!body) {
     return NextResponse.json({ error: "body is required" }, { status: 400 });
+  }
+  if (body.length > MAX_COMMENT) {
+    return NextResponse.json(
+      { error: `body is longer than ${MAX_COMMENT} characters; attach long content instead` },
+      { status: 400 }
+    );
   }
 
   const comment: CommentItem = {

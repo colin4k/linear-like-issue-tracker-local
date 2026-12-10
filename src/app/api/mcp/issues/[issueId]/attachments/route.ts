@@ -51,8 +51,10 @@ export async function POST(
 
   // Reject oversized payloads before parsing them (json() buffers the body).
   const declared = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_CONTENT * 2) {
-    return bad("Request body is larger than 4 MB", 413);
+  // Coarse anti-DoS screen: JSON escaping can inflate UTF-8 text ~2-3x, so the
+  // real 2 MB check runs on the decoded string below.
+  if (Number.isFinite(declared) && declared > MAX_CONTENT * 6) {
+    return bad("Request body is larger than 12 MB", 413);
   }
 
   let body: AttachmentBody;
@@ -97,6 +99,7 @@ export async function POST(
     uploadedBy,
   };
 
+  let committed = false;
   try {
     await mkdir(dir, { recursive: true });
     await writeFile(filePath, content, "utf8");
@@ -112,12 +115,14 @@ export async function POST(
       await unlink(filePath).catch(() => {});
       return bad("Issue not found", 404);
     }
+    committed = true;
 
+    // The attachment is already in the issue document; a failing index sync
+    // must not delete the file (that would leave a dangling attachment).
     await syncIssueSummary(issueId);
     return NextResponse.json({ attachment, url: attachment.url }, { status: 201 });
   } catch (error) {
-    // Any non-201 path must not leave an orphan file behind.
-    await unlink(filePath).catch(() => {});
+    if (!committed) await unlink(filePath).catch(() => {});
     console.error("attachments: failed to create attachment", error);
     return bad("Could not store the attachment", 502);
   }
