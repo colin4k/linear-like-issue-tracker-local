@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { marked } from "marked";
-import sanitizeHtml from "sanitize-html";
+import { MarkdownView } from "@/components/MarkdownView";
 import { RubbishIcon } from "@/icons/RubbishIcon";
 import { PlusIcon } from "@/icons/PlusIcon";
 import { useCollab, useRevision } from "@/collab/room";
@@ -167,10 +166,7 @@ export function Attachments({ issueId }: { issueId: string }) {
       </div>
 
       {preview ? (
-        <PreviewDialog
-          attachment={preview}
-          onClose={() => setPreview(null)}
-        />
+        <PreviewDialog key={preview.id} attachment={preview} onClose={() => setPreview(null)} />
       ) : null}
     </div>
   );
@@ -183,62 +179,29 @@ function PreviewDialog({
   attachment: Attachment;
   onClose: () => void;
 }) {
-  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [source, setSource] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const isImage = IMAGE_EXT.test(attachment.name);
   const isMarkdown = MARKDOWN_EXT.test(attachment.name);
 
   async function loadMarkdown() {
-    if (markdown !== null || loading) return;
+    if (source !== null || loading) return;
     setLoading(true);
 
     try {
       const response = await fetch(attachment.url);
-      const text = await response.text();
-      const raw = await marked.parse(text);
-      setMarkdown(
-        sanitizeHtml(raw, {
-          allowedTags: [
-            "p",
-            "br",
-            "strong",
-            "em",
-            "s",
-            "del",
-            "code",
-            "pre",
-            "blockquote",
-            "ul",
-            "ol",
-            "li",
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "a",
-            "hr",
-            "table",
-            "thead",
-            "tbody",
-            "tr",
-            "th",
-            "td",
-          ],
-          allowedAttributes: { a: ["href", "name", "target", "rel"] },
-          allowedSchemes: ["http", "https", "mailto"],
-        })
-      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setSource(await response.text());
     } catch (error) {
       console.error(error);
-      setMarkdown("<p>Could not load this file.</p>");
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   }
 
-  if (isMarkdown && markdown === null && !loading) {
+  if (isMarkdown && source === null && !loading && !failed) {
     void loadMarkdown();
   }
 
@@ -280,11 +243,10 @@ function PreviewDialog({
           ) : isMarkdown ? (
             loading ? (
               <div className="text-sm text-neutral-500">Loading…</div>
+            ) : failed ? (
+              <div className="text-sm text-neutral-600">Could not load this file.</div>
             ) : (
-              <div
-                className="editor-styles text-sm"
-                dangerouslySetInnerHTML={{ __html: markdown ?? "" }}
-              />
+              <MarkdownView text={source ?? ""} breaks={false} className="text-sm" />
             )
           ) : (
             <div className="text-sm text-neutral-600 flex flex-col gap-3">

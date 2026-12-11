@@ -14,3 +14,108 @@ select {
 #liveblocks-badge {
   display: none;
 }
+
+/* Markdown 渲染（评论 / 附件预览共用）；回填 Tailwind preflight 重置掉的原生样式 */
+.md-body {
+  overflow-wrap: break-word;
+}
+/* preflight 把 p/h1-6/blockquote/pre/hr 的 margin 全归零，段距只能自己给 */
+.md-body > * + * {
+  margin-top: 0.75rem;
+}
+/* 旧纯文本评论靠它保留空格与软换行；breaks:false 的附件预览也靠它断行 */
+.md-body p,
+.md-body li {
+  white-space: pre-wrap;
+}
+/* 松散列表（li 里包了 <p>）会被 li 的 pre-wrap 多渲染一个空行：marked 输出
+   `<li><p>a</p>\n</li>`，pre-wrap 把 </p> 后的换行当真空白，视觉上双倍行高。
+   只对这类 li 关掉，紧凑列表（li 内无 <p>）仍保留 pre-wrap。 */
+.md-body li:has(> p) {
+  white-space: normal;
+}
+
+.md-body h1,
+.md-body h2,
+.md-body h3,
+.md-body h4,
+.md-body h5,
+.md-body h6 {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.md-body h1 { font-size: 1.35rem; }
+.md-body h2 { font-size: 1.2rem; }
+.md-body h3 { font-size: 1.05rem; }
+.md-body h4 { font-size: 1rem; }
+.md-body h5 { font-size: 0.95rem; }
+.md-body h6 { font-size: 0.9rem; color: #525252; }
+
+/* preflight: ol,ul{list-style:none;margin:0;padding:0} */
+.md-body ul { list-style: disc; padding-left: 1.25rem; }
+.md-body ol { list-style: decimal; padding-left: 1.25rem; }
+.md-body li > ul,
+.md-body li > ol { margin-top: 0.25rem; }
+.md-body li + li { margin-top: 0.15rem; }
+/* 任务列表必须用后代选择器：松散列表时 marked 产出 <li><p><input … />\n待办</p></li>，
+   input 的父级是 p 而不是 li，写 `li:has(> input)` / `li > input` 都不命中
+   （v7 B1：项目符号仍在、复选框独占一行、margin-right 不生效）：
+   - li:has(input) 关掉 li 的项目符号；
+   - li:has(input) p 把 pre-wrap 改回 normal，否则 <input /> 后的裸换行会再断一行；
+   - li input 的 margin-right 才落得到复选框上。
+   紧凑列表（li 内无 <p>）同样命中——后代选择器包含子代，无需再加 `>` 版本。 */
+.md-body li:has(input[type="checkbox"]) { list-style: none; padding-left: 0; }
+.md-body li:has(input[type="checkbox"]) p { white-space: normal; }
+.md-body li input[type="checkbox"] { margin-right: 0.4em; vertical-align: middle; }
+
+.md-body blockquote {
+  border-left: 3px solid #e5e5e5;
+  padding-left: 0.75rem;
+  color: #525252;
+}
+.md-body blockquote > * + * { margin-top: 0.5rem; }
+
+/* preflight: a{color:inherit;text-decoration:inherit} —— 不补就跟正文一个颜色 */
+.md-body a {
+  color: #7223fb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md-body code {
+  background: #f5f5f5;
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
+  font-size: 0.9em;
+}
+.md-body pre {
+  background: #f5f5f5;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+}
+.md-body pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 0.85em;
+  white-space: pre;
+}
+
+.md-body hr { border-top: 1px solid #e5e5e5; }
+
+/* <table> 本身不是滚动容器：display:block + 三件套，才能「窄表满宽、宽表内滚」 */
+.md-body table {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.md-body th,
+.md-body td {
+  border: 1px solid #e5e5e5;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+}
+.md-body th { background: #fafafa; font-weight: 600; }
