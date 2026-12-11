@@ -8,6 +8,7 @@ import { useCollab, useRevision } from "@/collab/room";
 import { addComment, readIssue, removeComment } from "@/collab/issue";
 import { getIdentity } from "@/collab/identity";
 import type { CommentItem } from "@/collab/types";
+import { MarkdownView } from "@/components/MarkdownView";
 
 function relativeTime(timestamp: number) {
   const diff = Date.now() - timestamp;
@@ -128,9 +129,10 @@ function CommentRow({
             </button>
           ) : null}
         </div>
-        <div className="text-sm whitespace-pre-wrap break-words mt-1 text-neutral-800">
-          {comment.body}
-        </div>
+        <MarkdownView
+          text={comment.body}
+          className="text-sm break-words mt-1 text-neutral-800"
+        />
       </div>
     </div>
   );
