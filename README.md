@@ -47,7 +47,7 @@ MCP 服务端暴露 9 个工具（`llt-issue-tracker-mcp/src/server.ts`）：
 三个端口各管一件事，别混：
 
 - **3000** 是 `next dev` 的默认端口（`package.json` 的 `"dev": "next dev"`），本地开发就用它。
-- **3100** 只出现在生产部署（`PORT=3100 npm start` 与 systemd 的 `Environment=PORT=3100`）。**用 3100 跑本地开发时必须同时设 `PORT=3100`**，否则浏览器页面在 3000、而 `COLLAB_PORT` 推导出的 WebSocket 端口按页面 Host 走，二者对不上，编辑区会一直连不上。
+- **3100** 只出现在生产部署（`PORT=3100 npm start` 与 systemd 的 `Environment=PORT=3100`）。页面端口与 WebSocket 端口互不影响：`/api/collab-token` 用请求 Host 的主机名加 `COLLAB_PORT`（缺省 1234）拼出 WS 地址，不读页面端口；协作服务不在同一主机、或反向代理只对外暴露 3100 时，用 `COLLAB_PUBLIC_URL` 指定浏览器可达的 WS 地址。
 - **1234** 是 Hocuspocus 协作服务端口（`COLLAB_PORT` 可覆盖），浏览器和 Next.js 服务端都连它。
 
 ### 两个 Yjs 房间
@@ -97,10 +97,10 @@ node deploy/collab/server.mjs
 
 # 终端 2：前端
 npm run dev            # http://localhost:3000
-# 如需与生产一致：PORT=3100 npm run dev
+# 换端口跑：PORT=3100 npm run dev（页面端口与 WS 端口无关，见下）
 ```
 
-`npm run dev` 的默认端口是 **3000**；**3100** 只出现在生产部署。用 3100 跑本地开发时必须同时设 `PORT=3100`，否则 `COLLAB_PORT` 推导出的 WS 端口与页面端口不一致。
+`npm run dev` 的默认端口是 **3000**；**3100** 只出现在生产部署。WS 地址由请求 Host 的主机名加 `COLLAB_PORT`（缺省 1234）推导，与页面端口无关；协作服务不在同一主机、或被反向代理只暴露 3100 时，用 `COLLAB_PUBLIC_URL` 指定浏览器可达的 WS 地址。
 
 ## 环境变量
 
@@ -366,11 +366,10 @@ deploy/
 npm run dev      # 开发服务器（3000）
 npm run build    # 生产构建
 npm run start    # 起生产服务器（配合 PORT=3100）
-npm run lint     # ESLint
 npx tsc --noEmit # 类型检查
 ```
 
-仓库没有测试框架：提交前至少跑一次 `npm run build`（它包含类型检查与静态分析），涉及类型改动时再补 `npx tsc --noEmit`。
+仓库没有测试框架，也没有 ESLint 配置（当前 Next 版本已移除 `next lint` 子命令，仓库亦未安装 eslint）：提交前至少跑一次 `npm run build`（它包含类型检查与静态分析），涉及类型改动时再补 `npx tsc --noEmit`。若要启用 lint，需先安装 `eslint` + `eslint-config-next` 并补上配置文件。
 
 ## 来源与致谢
 
