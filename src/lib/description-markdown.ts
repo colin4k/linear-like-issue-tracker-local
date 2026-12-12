@@ -82,10 +82,20 @@ function demotePseudoHeading(text: string): string | null {
   const m = PSEUDO_HEADING_RE.exec(text);
   if (!m) return null; // 不以标题标记开头：普通正文
   const body = m[2];
+  // 段落形态的真标题：标题词 + 末尾括注，或 标题词 + 冒号 + 短值（≤24 字）不降级
+  const titleShape =
+    body.length <= PSEUDO_HEADING_LIMIT &&
+    (/^[^\s]{1,12}[（(][^）)]{0,20}[）)]$/.test(body) ||
+      (function () {
+        const cm = /^[^\s]{2,12}[：:]\s*(\S[\s\S]*)$/.exec(body);
+        return !!(cm && cm[1].length <= 24);
+      })());
+
   const flattened =
-    body.length > PSEUDO_HEADING_LIMIT ||
-    TITLE_WORD_WITH_BODY.test(body) ||
-    TITLE_WORD_WITH_COLON.test(body);
+    !titleShape &&
+    (body.length > PSEUDO_HEADING_LIMIT ||
+      TITLE_WORD_WITH_BODY.test(body) ||
+      TITLE_WORD_WITH_COLON.test(body));
   return flattened ? body.trim() : null; // 取捕获组，等价于去掉 "## "，避免多空白切片问题
 }
 
