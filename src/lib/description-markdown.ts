@@ -99,6 +99,245 @@ function demotePseudoHeading(text: string): string | null {
   return flattened ? body.trim() : null; // 取捕获组，等价于去掉 "## "，避免多空白切片问题
 }
 
+// ---- 历史压平块的读时还原（issue 5wujuuqoa）----
+// 90d2dc8 之前的写入端 splitBlocks 把块内换行换成空格，两类结构因此失效：
+//   1. `## 标题 + 正文` 挤成一行 → 0bd2040 已降级为正文（不再整段加粗）；
+//   2. `- ` / `1. ` / `- [ ]` 与正文挤成一行 → marked 只能当字面文本（本 issue）。
+// 本函数只在「块内完全没有 \n」时工作：含 linebreak embed 的干净数据逐字节不变；
+// 幂等性由同一条判断保证——已注入换行的文本再进来直接返回 null。
+
+// 建单模板与设计稿模板里的段落标题词（模板是封闭集，压平块首只会是这些词）。
+// 用封闭白名单而不是「短词就升标题」，避免把 `用户主要做…` 这类正文首词误升标题。
+// 【白名单冻结】任何增删词都会改动干净 issue 的渲染结果（实测加 `app` 使 6zxeudzpel
+// h2 6→7、加 `LLT` 使 qoubu0i h2 4→5，sha256 随之改变），变更前必须重跑逐字节比对。
+const DEFLATTEN_HEADING_WORDS: ReadonlySet<string> = new Set([
+  // 刻意不含 `涉及端` / `标签` 这类「键：短值」元数据行：
+  // 它们是 87gdrhpgep 已有的 `涉及端：llt-local`，升标题会平白多出第 5 个 h2。
+  "背景", "目标", "期望行为", "验收标准", "复现步骤", "技术提示",
+  "风险", "备注", "根因", "影响范围", "技术方案", "反例集", "风险点", "不做的事",
+  "边界", "已锁定决策", "可执行验收", "前置条件", "环境", "步骤", "结论", "变更点",
+  "测试", "部署说明", "参考", "附注", "现状", "问题", "现象", "预期", "实际",
+  "需求", "动机", "方案", "补充", "已知问题", "阻塞项",
+]);
+
+// 只有句末标点之后的 ` - ` / `1. ` 才算列表起点：`改： - ` 是列表，`区间 10 - 20` 不是
+// （后者还要求标记两侧都是空白，见 scanFlatMarkers 的 prev 检查）。
+const SENTENCE_END = /[：:。；;！!？?]/;
+
+// 不用 sticky 正则（tsconfig target 是 es5，/y 会报 TS1501），改为原位手写前缀判定。
+// 任务框必须优先于无序列表，否则 `- [ ] ` 会被 `- ` 抢先吃掉。
+const TASK_PREFIXES = ["- [ ] ", "- [x] ", "- [X] "];
+
+type FlatMarker = {
+  at: number; // 标记起始下标
+  indent: number; // 标记前的连续空格数（保留原嵌套深度）
+  kind: "task" | "ul" | "ol";
+  n: number; // 有序编号（其余为 0）
+  textStart: number; // 标记之后的正文起点
+};
+
+function scanFlatMarkers(s: string): FlatMarker[] {
+  const out: FlatMarker[] = [];
+  for (let i = 0; i < s.length; i++) {
+    // 标记必须紧跟空白或位于块首：`10-20` / `a-b` / `v1.2-x` 都不命中
+    if (i > 0 && !/\s/.test(s[i - 1])) continue;
+    // 单空格是「正文 / 标点」与标记之间的分隔空白（`改： - `），不是缩进；
+    // ≥2 个空格才是原嵌套列表的缩进（j8x4lsqc 的 `覆盖：    - 项目定位` 是 4 个）。
+    let spaces = 0;
+    for (let j = i - 1; j >= 0 && s[j] === " "; j--) spaces++;
+    const indent = spaces >= 2 ? spaces : 0;
+
+    const task = TASK_PREFIXES.find((p) => s.startsWith(p, i));
+    if (task) {
+      out.push({ at: i, indent, kind: "task", n: 0, textStart: i + task.length });
+      i += task.length - 1;
+      continue;
+    }
+    if (s.startsWith("- ", i)) {
+      out.push({ at: i, indent, kind: "ul", n: 0, textStart: i + 2 });
+      i += 1;
+      continue;
+    }
+    // 有序标记：1–2 位数字 + "." + 空白（更长数字如 `20261211.1` 天然不落进来）
+    let d = 0;
+    while (d < 2 && i + d < s.length && s[i + d] >= "0" && s[i + d] <= "9") d++;
+    if (
+      d > 0 &&
+      s[i + d] === "." &&
+      i + d + 1 < s.length &&
+      /\s/.test(s[i + d + 1])
+    ) {
+      out.push({
+        at: i,
+        indent,
+        kind: "ol",
+        n: Number(s.slice(i, i + d)),
+        textStart: i + d + 2,
+      });
+      i += d + 1;
+    }
+  }
+  return out;
+}
+
+// 有序列表的编号链条必须「从 1 起、逐项 +1、长度 ≥2」：`第 1. 章`（单点）、
+// `见 3. 2 节`（不从 1 起）因此都不成立。任一条链不合法就整块不切，
+// 宁可不还原也不产出半截结构。
+function olChainsValid(markers: FlatMarker[]): boolean {
+  const next = new Map<number, number>(); // indent -> 期望的下一个编号
+  for (const m of markers) {
+    if (m.kind !== "ol") continue;
+    const expect = next.get(m.indent);
+    if (expect === undefined) {
+      if (m.n !== 1) return false; // 必须从 1 起
+      next.set(m.indent, 2);
+    } else {
+      if (m.n !== expect) return false; // 必须逐项 +1
+      next.set(m.indent, expect + 1);
+    }
+  }
+  let ok = true;
+  next.forEach((n) => {
+    if (n < 3) ok = false; // 只有 1 项：不算列表
+  });
+  if (!ok) return false;
+  return true;
+}
+
+// 区间保护：`10 - 20` / `100 - 200` 两侧都是数字，不当作无序列表标记。
+// 只对 `- ` 生效——任务框（`- [ ] `）与有序标记不会命中这个形态。
+function looksLikeDigitRange(s: string, at: number): boolean {
+  let l = at - 1;
+  while (l >= 0 && s[l] === " ") l--;
+  let r = at + 2;
+  while (r < s.length && s[r] === " ") r++;
+  const isDigit = (c: string | undefined) => !!c && c >= "0" && c <= "9";
+  return isDigit(s[l]) && isDigit(s[r]);
+}
+
+// 起点判据 = 块首 或 紧跟在句末标点之后。另外三条保守约束：
+//   1. 起点不在块首时，块内必须有 ≥2 个标记——`区间如下： 10 - 20` 只有 1 个，不切；
+//   2. 有序列表的编号链必须合法（见 olChainsValid），单点 `1. ` 不拆；
+//   3. 数字区间不参与切分（looksLikeDigitRange）。
+// 判据的实际执行顺序是 P4（区间保护）→ P3（起点句末标点）→ P5（有序链校验）→ P6（<2 不切），
+// 与设计稿 §5.2 的表序（P3 在前）不同：区间保护先做，`区间如下： 0 - 100` 这类
+// 「前面恰好是冒号」的形态才不会先被 P3 接受。
+function acceptFlatMarkers(s: string, all: FlatMarker[]): FlatMarker[] {
+  const out: FlatMarker[] = [];
+  for (const m of all) {
+    if (m.kind === "ul" && looksLikeDigitRange(s, m.at)) continue;
+    if (out.length === 0) {
+      if (m.at === 0) {
+        out.push(m);
+        continue;
+      }
+      let k = m.at - 1;
+      while (k >= 0 && s[k] === " ") k--;
+      if (k >= 0 && SENTENCE_END.test(s[k])) out.push(m);
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (s.slice(prev.textStart, m.at).trim() === "") continue; // 空项丢弃
+    if (m.kind === "ol") {
+      let base: FlatMarker | undefined;
+      for (let j = out.length - 1; j >= 0; j--) {
+        if (out[j].kind === "ol" && out[j].indent === m.indent) {
+          base = out[j];
+          break;
+        }
+      }
+      if (base ? m.n !== base.n + 1 : m.n !== 1) continue;
+    }
+    out.push(m);
+  }
+  // 单标记一律不切：一个 ` - ` / `1. ` 无法与正文里的连字符 / 编号区分
+  // （`区间 10 - 20`、`第 1. 章`），而压平列表天然有 ≥2 项。
+  if (out.length < 2) return [];
+  return olChainsValid(out) ? out : [];
+}
+
+// 把 `## 标题 正文` / `标题 正文` / `标题（括注） 正文` / `标题：正文` 切成标题 + 正文。
+// 只认白名单标题词：正文首词（`用户主要做…`）不在白名单，因此不会被误升标题。
+function splitFlatHeading(
+  text: string
+): { prefix: string; heading: string; rest: string } | null {
+  const hashed = PSEUDO_HEADING_RE.exec(text); // 含 "\n" 的文本已被 deflattenBlockText 挡掉
+  const prefix = hashed ? `${hashed[1]} ` : "## ";
+  const body = hashed ? hashed[2] : text;
+
+  // 形态：标题词 + 括注 + 可选正文（`技术提示（供设计参考） - …`、`## 复现步骤（bug）`）
+  const paren = /^([^\s：:（(]{2,12})([（(][^）)]{0,20}[）)])(?:\s+([\s\S]*))?$/.exec(
+    body
+  );
+  if (paren && DEFLATTEN_HEADING_WORDS.has(paren[1])) {
+    return {
+      prefix,
+      heading: paren[1] + paren[2],
+      rest: (paren[3] ?? "").trim(),
+    };
+  }
+
+  // 形态：标题词 + 空白 + 正文
+  const spaced = /^([^\s：:（(]{2,12})\s+(\S[\s\S]*)$/.exec(body);
+  if (spaced && DEFLATTEN_HEADING_WORDS.has(spaced[1])) {
+    return { prefix, heading: spaced[1], rest: spaced[2].trim() };
+  }
+
+  // 形态：标题词 + 冒号 + 短值。值里出现句末标点说明是正文（`注意：不要在生产环境执行。`），
+  // 只有「键：短值」才升标题。
+  const colon = /^([^\s：:（(]{2,12})[：:]\s*(\S[\s\S]*)$/.exec(body);
+  if (!colon || !DEFLATTEN_HEADING_WORDS.has(colon[1])) return null;
+  if (/[。；！？]/.test(colon[2])) return null;
+  return { prefix, heading: colon[1], rest: colon[2].trim() };
+}
+
+/**
+ * 把历史压平块还原成「标题 + 段落 + 列表」的 Markdown 源文本。
+ * 返回 null 表示不改动（干净数据、无法识别、或纯正文）。
+ *
+ * 拼接规则（`breaks:true` 下唯一正确的组合）：
+ * - 标题 / 段落 / 列表之间用空行：不空行时 marked 的 lazy continuation 会把
+ *   `- a` 吞进上一段，且 `breaks:true` 会把单换行渲染成 `<br>`；
+ * - 列表项之间用单换行：空行会让 marked 产出 loose list（`<li><p>a</p></li>`），
+ *   与干净数据的 tight list 结构不一致。
+ */
+export function deflattenBlockText(text: string): string | null {
+  if (text.includes("\n")) return null; // 干净数据 / 已还原数据：不动，同时保证幂等
+
+  let prefix = "";
+  let heading = "";
+  let body = text;
+  const h = splitFlatHeading(text);
+  if (h) {
+    prefix = h.prefix;
+    heading = h.heading;
+    body = h.rest;
+  }
+
+  const markers = acceptFlatMarkers(body, scanFlatMarkers(body));
+  if (markers.length === 0) {
+    if (!heading) return null; // 纯正文块：一个字都不改
+    if (!body.trim()) return `${prefix}${heading}`;
+    return `${prefix}${heading}\n\n${body.trim()}`;
+  }
+
+  const parts: string[] = [];
+  if (heading) parts.push(`${prefix}${heading}`);
+  const lead = body.slice(0, markers[0].at).trim();
+  if (lead) parts.push(lead);
+
+  const lines = markers.map((m, idx) => {
+    const nextAt = idx + 1 < markers.length ? markers[idx + 1].at : body.length;
+    const content = body.slice(m.textStart, nextAt).trim();
+    const indent = " ".repeat(m.indent);
+    if (m.kind === "task") return `${indent}${body.slice(m.at, m.at + 6)}${content}`;
+    if (m.kind === "ul") return `${indent}- ${content}`;
+    return `${indent}${m.n}. ${content}`;
+  });
+  parts.push(lines.join("\n"));
+  return parts.join("\n\n");
+}
+
 // 链接是嵌套 Y.XmlText（属性 __type:"link" / __url），deltaText 不认它（服务端纯文本契约不动），
 // 因此预览读路径必须自己补 link 分支，否则链接文字整段被跳过（评审 v4 BLK-1）
 function linkText(node: Y.XmlText): string {
@@ -292,9 +531,12 @@ function blockToMarkdown(node: Y.XmlText): string {
       return "---";
     default: {
       const text = blockText(node);
-      // 历史压平块（「## 标题 + 正文」挤在同一段）降级为正文，只改渲染不改数据
-      const demoted = demotePseudoHeading(text);
-      return demoted === null ? text : demoted;
+      // 历史压平块两步走：先按启发式注入换行还原标题/列表，再交给既有的伪标题降级。
+      // 干净数据（块内含 linebreak）在 deflattenBlockText 首行就返回 null，走原逻辑。
+      const deflated = deflattenBlockText(text);
+      const basis = deflated === null ? text : deflated;
+      const demoted = demotePseudoHeading(basis);
+      return demoted === null ? basis : demoted;
     }
   }
 }
