@@ -1,0 +1,20 @@
+NOTICE
+
+This repository is licensed under the MIT License (see LICENSE), except for the
+portions described below.
+
+Portions of this repository are derived from the Liveblocks official example
+`nextjs-linear-like-issue-tracker`
+(https://github.com/liveblocks/liveblocks/tree/main/examples/nextjs-linear-like-issue-tracker),
+which is licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0).
+
+Copyright for those portions remains with Liveblocks and its contributors, and
+the Apache License, Version 2.0 continues to apply to them. The list of
+modifications made in this repository is documented in the "来源与致谢"
+section of README.md (removal of hosted collaboration/webhooks/AI Gateway in
+favor of self-hosted Hocuspocus + Yjs, 13-state workflow, `/api/mcp/*` REST
+bridge, local attachments, Inbox, Markdown rendering).
+
+Icons under `src/icons/` come from Lucide (https://lucide.dev) and are licensed
+under the ISC License; see `src/icons/LICENSE.md` for the full text.

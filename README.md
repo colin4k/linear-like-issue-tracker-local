@@ -392,6 +392,6 @@ npx tsc --noEmit # 类型检查
 
 本仓库自身原创部分采用 [MIT](LICENSE)（`package.json` 声明 `MIT`）。
 
-派生自上游示例的部分继续遵循上游的 Apache-2.0：版权归 Liveblocks 及其贡献者，Apache-2.0 的署名与许可全文要求对这部分依然有效，修改说明见上节「来源与致谢」。`LICENSE` 文件末尾附有这段派生声明。
+派生自上游示例的部分继续遵循上游的 Apache-2.0：版权归 Liveblocks 及其贡献者，Apache-2.0 的署名与许可全文要求对这部分依然有效，派生声明见 [NOTICE](NOTICE)，修改说明见上节「来源与致谢」。
 
 第三方资产：`src/icons/` 下的图标来自 Lucide（ISC），其版权与许可全文见 `src/icons/LICENSE.md`。
