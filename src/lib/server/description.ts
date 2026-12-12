@@ -1,39 +1,17 @@
 import * as Y from "yjs";
+import { deltaText, legacyText } from "@/lib/description-markdown";
 
 /**
  * The issue body is a Lexical document stored under the shared type `root`.
  * Current @lexical/yjs versions bind `root` as a Y.XmlText whose children are
- * paragraph Y.XmlTexts carrying `__type: "paragraph"`; each paragraph starts
- * with a Y.Map `{ __type: "text" }` embed followed by the plain string.
+ * paragraph Y.XmlTexts carrying `__type: "paragraph"`; each text run starts
+ * with a Y.Map `{ __type: "text" }` embed followed by the plain string, and a
+ * soft line break is a Y.Map `{ __type: "linebreak" }` embed.
  *
  * Rooms created by the first version of this bridge used a Y.XmlFragment with
  * XmlElement paragraphs instead. Those remain readable but cannot be rewritten:
  * @lexical/yjs refuses to bind an XmlFragment under `root`.
  */
-
-function deltaText(node: Y.XmlText): string {
-  let out = "";
-  for (const op of node.toDelta()) {
-    if (typeof op.insert === "string") {
-      out += op.insert;
-    } else if (op.insert instanceof Y.Map) {
-      if (op.insert.get("__type") === "linebreak") out += "\n";
-    } else if (op.insert instanceof Y.XmlElement) {
-      out += legacyText(op.insert);
-    }
-  }
-  return out;
-}
-
-function legacyText(node: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
-  if (node instanceof Y.XmlText) return node.toString();
-
-  let out = "";
-  if (node instanceof Y.XmlElement) {
-    for (const child of node.toArray()) out += legacyText(child);
-  }
-  return out;
-}
 
 type RootType = Y.XmlText | Y.XmlFragment;
 
@@ -147,21 +125,40 @@ export function readDescriptionText(doc: Y.Doc): string {
   return "";
 }
 
-function splitBlocks(text: string): string[] {
+const LINE_BREAK_TYPE = "linebreak";
+
+export function splitBlocks(text: string): string[] {
   return text
     .replace(/\r\n/g, "\n")
     .split(/\n{2,}/)
-    .map((block) => block.replace(/\n/g, " ").trim())
+    .map((block) => block.replace(/\n+$/, "").trim()) // 只去首尾，不再压平块内换行
     .filter(Boolean);
 }
 
 function lexicalParagraph(text: string): Y.XmlText {
   const paragraph = new Y.XmlText();
   paragraph.setAttribute("__type", "paragraph");
-  const marker = new Y.Map<string>();
-  marker.set("__type", "text");
-  paragraph.insertEmbed(0, marker);
-  if (text) paragraph.insert(1, text);
+
+  // 每个文本 run 前都要补 text marker，与真实 @lexical/yjs 写入形态一致：
+  // [MAP{text},"段落一",MAP{linebreak},MAP{text},"段落二"]
+  // 只在 index 0 补一次会让 linebreak 之后的裸字符串在绑定同步时被删掉（评审 v3 BLK-1）
+  let index = 0;
+  text.split("\n").forEach((part, i) => {
+    if (i > 0) {
+      const br = new Y.Map<string>();
+      br.set("__type", LINE_BREAK_TYPE);
+      paragraph.insertEmbed(index, br); // 软换行：Y.Map{__type:"linebreak"}
+      index += 1;
+    }
+    const marker = new Y.Map<string>();
+    marker.set("__type", "text");
+    paragraph.insertEmbed(index, marker);
+    index += 1;
+    if (part === "") return;
+    paragraph.insert(index, part);
+    index += part.length;
+  });
+
   return paragraph;
 }
 

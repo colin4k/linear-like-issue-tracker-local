@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
+import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
@@ -18,9 +19,11 @@ import { ListNode, ListItemNode } from "@lexical/list";
 import { LinkNode } from "@lexical/link";
 import { CodeNode } from "@lexical/code";
 import type { Provider } from "@lexical/yjs";
-import { useCollab } from "@/collab/room";
+import { useCollab, useRevision } from "@/collab/room";
 import { getIdentity } from "@/collab/identity";
+import { readDescriptionMarkdown } from "@/lib/description-markdown";
 import { EditorTitle } from "./EditorTitle";
+import { MarkdownView } from "./MarkdownView";
 
 const initialConfig = {
   namespace: "IssueDescription",
@@ -46,9 +49,34 @@ const initialConfig = {
 };
 
 export function Editor() {
-  const { provider, synced } = useCollab();
+  return (
+    <LexicalComposer initialConfig={initialConfig}>
+      <div className="my-6">
+        <EditorTitle />
+      </div>
+      <DescriptionBody />
+    </LexicalComposer>
+  );
+}
+
+/**
+ * The issue body area: read-only Markdown preview by default, Lexical on demand.
+ *
+ * The editor (and therefore CollaborationPlugin) is mounted for the whole
+ * lifetime of the component and merely hidden while previewing. Loading it
+ * conditionally would break the body: CollaborationPlugin only fills the
+ * editor when it bootstraps an empty root or on a yjs update event, so
+ * re-mounting with a non-empty root leaves the body blank.
+ */
+function DescriptionBody() {
+  const [editor] = useLexicalComposerContext();
+  // 正文区的 provider 桥：把 Hocuspocus 的 doc/awareness 适配成 @lexical/yjs 的 Provider
+  const { doc, provider, synced } = useCollab();
+  const revision = useRevision(doc);
+  const [editing, setEditing] = useState(false);
 
   const cursorsContainerRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const identity = useMemo(() => getIdentity(), []);
 
   const providerFactory = useCallback(
@@ -117,12 +145,62 @@ export function Editor() {
     [provider]
   );
 
+  const showPreview = synced && !editing;
+  const markdown = useMemo(
+    () => (showPreview ? readDescriptionMarkdown(doc) : ""),
+    [doc, revision, showPreview]
+  );
+
+  const startEditing = () => {
+    setEditing(true);
+    requestAnimationFrame(() => editor.focus());
+  };
+
+  // 退出编辑态：Esc + 点击正文容器外
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setEditing(false);
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      const body = bodyRef.current;
+      if (body && !body.contains(event.target as Node)) setEditing(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [editing]);
+
   return (
-    <LexicalComposer initialConfig={initialConfig}>
-      <div className="my-6">
-        <EditorTitle />
-      </div>
-      <div className="relative">
+    <div className="relative" ref={bodyRef}>
+      {showPreview ? (
+        <div className="group relative">
+          {markdown.trim() ? (
+            <MarkdownView text={markdown} />
+          ) : (
+            <button
+              type="button"
+              onClick={startEditing}
+              className="text-left text-neutral-500"
+            >
+              Add description…
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={startEditing}
+            className="absolute -top-8 right-0 opacity-0 group-hover:opacity-100 text-xs"
+          >
+            Edit
+          </button>
+        </div>
+      ) : null}
+
+      {/* 编辑器始终挂载；只读态仅隐藏，绝不卸载 */}
+      <div className={showPreview ? "hidden" : "relative"}>
         <div
           ref={cursorsContainerRef}
           className="absolute inset-0 pointer-events-none overflow-hidden"
@@ -153,6 +231,6 @@ export function Editor() {
         <HistoryPlugin />
         <MarkdownShortcutPlugin transformers={TRANSFORMERS} />
       </div>
-    </LexicalComposer>
+    </div>
   );
 }
