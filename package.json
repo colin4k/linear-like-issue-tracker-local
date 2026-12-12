@@ -1,7 +1,7 @@
 {
   "name": "llt-local",
   "description": "Self-hosted Linear-like issue tracker backed by Hocuspocus (local collaboration server).",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "next dev",
