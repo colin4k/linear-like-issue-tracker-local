@@ -40,6 +40,55 @@ const HEADING_PREFIX: Record<string, string> = {
   h6: "######",
 };
 
+// ---- 读路径：历史压平块识别（P0）+ 行内格式透出（P1），本 issue 修复 ----
+// 位定义：1 bold / 2 italic / 4 strikethrough / 8 underline（暂不渲染）/ 16 inline-code
+// 来源：lexical TextFormat（node_modules/lexical/Lexical.dev.mjs:104-110）
+//
+// 行内格式直接产 HTML 标签，不拼 Markdown 定界符：CJK 正文里 `甲**~~乙~~**`
+// 不满足 CommonMark 的左翼/右翼定界符条件，marked 会输出字面 `**`（加粗失效）；
+// 相邻 run 的关闭串与开启串同字符相接（`****`）同理。HTML 标签无此歧义，
+// src/lib/markdown.ts:9-16 的 sanitize 白名单已含 strong/em/del/code。
+const FORMAT_MARKS: ReadonlyArray<[number, string]> = [
+  [1, "<strong>"],
+  [2, "<em>"],
+  [4, "<del>"],
+  [16, "<code>"],
+];
+
+const FORMAT_CLOSE: Readonly<Record<string, string>> = {
+  "<strong>": "</strong>",
+  "<em>": "</em>",
+  "<del>": "</del>",
+  "<code>": "</code>",
+};
+
+// 行内 code 的文本必须最小转义：产裸标签后 `<` 紧跟字母/斜杠会被解析成标签开头，
+// 吞掉 `</code>` 及其后文本（`a<b` 会丢字）。只作用于 code 内的文本，其余分支保持原样。
+function escapeInlineCode(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+// 历史写入端把块内换行压成空格，「## 标题 + 正文」因此挤进同一段；读路径据此降级为正文。
+const PSEUDO_HEADING_RE = /^(#{1,6})\s+(\S[\s\S]*)$/;
+const PSEUDO_HEADING_LIMIT = 24; // 实测真标题 ≤9 字、压平块 ≥39 字
+const TITLE_WORD_WITH_BODY = /^[^\s]{2,12}\s+\S/; // 「标题词 + 空白 + 正文」
+const TITLE_WORD_WITH_COLON = /^[^\s]{2,12}[：:]\s*\S/; // 「标题词 + 冒号 + 正文」
+
+function demotePseudoHeading(text: string): string | null {
+  if (text.includes("\n")) return null; // 干净数据：标题标记后仍有软换行，交给 marked 正常解析
+  const m = PSEUDO_HEADING_RE.exec(text);
+  if (!m) return null; // 不以标题标记开头：普通正文
+  const body = m[2];
+  const flattened =
+    body.length > PSEUDO_HEADING_LIMIT ||
+    TITLE_WORD_WITH_BODY.test(body) ||
+    TITLE_WORD_WITH_COLON.test(body);
+  return flattened ? body.trim() : null; // 取捕获组，等价于去掉 "## "，避免多空白切片问题
+}
+
 // 链接是嵌套 Y.XmlText（属性 __type:"link" / __url），deltaText 不认它（服务端纯文本契约不动），
 // 因此预览读路径必须自己补 link 分支，否则链接文字整段被跳过（评审 v4 BLK-1）
 function linkText(node: Y.XmlText): string {
@@ -50,21 +99,55 @@ function linkText(node: Y.XmlText): string {
 
 function blockText(node: Y.XmlText): string {
   let out = "";
+  let format = 0;
+  let open: string[] = [];
+  // format 状态机：进入 run 开标签，format 变化 / 换行 / 链接 / 块结束先关闭，
+  // 避免相邻同格式 run 重复包裹；open 按 FORMAT_MARKS 顺序 push（外层先入队），
+  // closeFormat 从末尾逆序弹出，多标记才不会交叉成 <strong><del>x</strong></del>。
+  const closeFormat = () => {
+    for (let i = open.length - 1; i >= 0; i--) out += FORMAT_CLOSE[open[i]];
+    open = [];
+  };
+  const openFormat = (next: number) => {
+    for (const [bit, mark] of FORMAT_MARKS) {
+      if (next & bit) {
+        open.push(mark);
+        out += mark;
+      }
+    }
+  };
   for (const op of node.toDelta()) {
     const insert = op.insert;
     if (typeof insert === "string") {
-      out += insert;
-    } else if (insert instanceof Y.Map && insert.get("__type") === "linebreak") {
-      out += "\n";
+      out += (format & 16) !== 0 ? escapeInlineCode(insert) : insert; // 行内码文本转义（其余原样）
+    } else if (insert instanceof Y.Map) {
+      const kind = insert.get("__type");
+      if (kind === "text") {
+        const next = Number(insert.get("__format") ?? 0) || 0;
+        if (next !== format) {
+          closeFormat();
+          format = next;
+          openFormat(next);
+        }
+      } else if (kind === "linebreak") {
+        closeFormat();
+        format = 0;
+        out += "\n";
+      }
     } else if (insert instanceof Y.XmlElement) {
+      closeFormat();
+      format = 0;
       out += legacyText(insert); // legacy 行内元素保留（勿丢）
     } else if (
       insert instanceof Y.XmlText &&
       insert.getAttribute("__type") === "link"
     ) {
+      closeFormat();
+      format = 0;
       out += linkText(insert); // 链接文字不能丢（BLK-1）
     }
   }
+  closeFormat();
   return out.replace(/\n+$/, "").trim();
 }
 
@@ -89,21 +172,48 @@ function indent(text: string, pad: string): string {
 // link 同样必须还原，否则列表项里的链接文字丢字并错位成续行（评审 v4 BLK-1）
 function directText(node: Y.XmlText): string {
   let out = "";
+  let format = 0;
+  let open: string[] = [];
+  // 与 blockText 逐行一致的状态机（列表项内文同样要加粗生效）
+  const closeFormat = () => {
+    for (let i = open.length - 1; i >= 0; i--) out += FORMAT_CLOSE[open[i]];
+    open = [];
+  };
+  const openFormat = (next: number) => {
+    for (const [bit, mark] of FORMAT_MARKS) {
+      if (next & bit) {
+        open.push(mark);
+        out += mark;
+      }
+    }
+  };
   for (const op of node.toDelta()) {
     if (typeof op.insert === "string") {
-      out += op.insert;
-    } else if (
-      op.insert instanceof Y.Map &&
-      op.insert.get("__type") === "linebreak"
-    ) {
-      out += "\n";
+      out += (format & 16) !== 0 ? escapeInlineCode(op.insert) : op.insert;
+    } else if (op.insert instanceof Y.Map) {
+      const kind = op.insert.get("__type");
+      if (kind === "text") {
+        const next = Number(op.insert.get("__format") ?? 0) || 0;
+        if (next !== format) {
+          closeFormat();
+          format = next;
+          openFormat(next);
+        }
+      } else if (kind === "linebreak") {
+        closeFormat();
+        format = 0;
+        out += "\n";
+      }
     } else if (
       op.insert instanceof Y.XmlText &&
       op.insert.getAttribute("__type") === "link"
     ) {
+      closeFormat();
+      format = 0;
       out += linkText(op.insert);
     }
   }
+  closeFormat();
   return out.replace(/\n+$/, "");
 }
 
@@ -170,8 +280,12 @@ function blockToMarkdown(node: Y.XmlText): string {
     }
     case "horizontalrule":
       return "---";
-    default:
-      return blockText(node);
+    default: {
+      const text = blockText(node);
+      // 历史压平块（「## 标题 + 正文」挤在同一段）降级为正文，只改渲染不改数据
+      const demoted = demotePseudoHeading(text);
+      return demoted === null ? text : demoted;
+    }
   }
 }
 
