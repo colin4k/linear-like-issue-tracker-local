@@ -390,8 +390,8 @@ npx tsc --noEmit # 类型检查
 
 ## 许可
 
-本仓库 `package.json` 声明 `Apache-2.0`。上游版权归 Liveblocks 及其贡献者，修改部分归本仓库作者。
+本仓库自身原创部分采用 [MIT](LICENSE)（`package.json` 声明 `MIT`）。
 
-当前仓库尚未附带 `LICENSE` 文件：`package.json` 虽已声明 `Apache-2.0`，但缺少许可全文，GitHub 侧会显示为未声明许可。补许可全文与派生声明（移除托管协作、改为自托管 Hocuspocus、13 态状态机、MCP 桥接）属于待补事项。
+派生自上游示例的部分继续遵循上游的 Apache-2.0：版权归 Liveblocks 及其贡献者，Apache-2.0 的署名与许可全文要求对这部分依然有效，修改说明见上节「来源与致谢」。`LICENSE` 文件末尾附有这段派生声明。
 
 第三方资产：`src/icons/` 下的图标来自 Lucide（ISC），其版权与许可全文见 `src/icons/LICENSE.md`。
